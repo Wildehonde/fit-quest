@@ -182,3 +182,98 @@ New installs are not addressed as Matt, and usage stats are off until someone op
 - **Demo** (`?demo`) uses the sample name **Alex** and still draws a left below-knee prosthetic so the sample avatar is unchanged. Goal seed numbers are unchanged.
 - **Analytics.** `POSTHOG_KEY` at the top of `app.js` is empty until a project key is pasted in. Empty key = no script and no requests. Host is PostHog Cloud US (`https://us.i.posthog.com`). Default is off. Home shows a one-time sheet after setup (or on the next open for people already onboarded): "Help improve Fit Quest with anonymous usage data". The same switch lives in Settings › Privacy. Opting out calls PostHog `opt_out_capturing` immediately. Autocapture, pageviews, and session replay are off. Events have no properties: `app_open`, `onboarding_complete`, `workout_logged`, `energy_filled`, `ride_started`, `ride_reward_claimed`, `streak_break`, `comeback` (open after 7+ days, using local `S.lastSeen` only), `analytics_opt_in`, `analytics_opt_out`. Distinct id is a random UUID in the save. Name, photos, weight, FTP, and typed text are not sent.
 - sw.js VERSION fq-v3.10.0.
+
+## v4 simple core (10 Dec 2026)
+
+Matt had not used the app. It had grown too big (Hyrox, photos, exercise library, badges, kit, share cards, Iron 75 and more) and the layout was phone-only (`main` capped at 560px). v4 is a radically simpler, **desktop-first** tracker. Phone is a stacked fallback, not the design target. Old features are **hidden, not deleted**, behind one settings switch. The save key is still `fitquest-v2`. Photos stay in IndexedDB. Nothing is wiped.
+
+Service worker cache: **`fq-v4.0.0`**. Bump `VERSION` in `sw.js` on every release so installed copies update.
+
+### What you see
+One desktop page, aimed at about 1280–1600px wide.
+
+- **Header:** level, XP bar (XP only goes up), avatar, name, plan streak.
+- **Left:** overall score, results vs consistency, daily check-in.
+- **Right:** tracked metrics (now / best / target and progress) and the weekly overall-score chart.
+- **Full width under that:** the month habit grid (it needs the width; a 31-day sheet does not fit a side column).
+- **Under 960px** the two columns stack. The habit grid scrolls sideways and the habit names stay pinned. Today is scrolled into view when the grid is wider than the screen.
+
+Onboarding is five short steps: name, pick metrics, baselines and optional targets, sessions per week, three habits. There is **no prosthetic question** and no intensity picker. A brand-new save still stores `prosthetic: 'none'`. The name can be left blank (the header says Athlete).
+
+### Metrics
+The catalog is the existing goal list (running, cycling, swimming, rowing, strength, bodyweight) plus three body metrics: **body weight**, **resting heart rate**, and **sleep**. Hyrox goals are not offered here; they remain on the advanced tracker. FTP is the existing FTP goal, and the number you type is your FTP in watts.
+
+Each tracked metric has a **baseline** (starting value), a **current** value and an **optional target**. Weight, resting heart rate and times are lower-is-better. FTP, lifts, reps, holds, distance and sleep are higher-is-better.
+
+### Results score (0–100)
+Direction-aware change from **your** baseline, not from other people:
+
+```
+r = (baseline − current) / |baseline|     when lower is better
+r = (current − baseline) / |baseline|     when higher is better
+```
+
+If the baseline is 0 (for example pull-ups), divide by the gap to the target, or by a small default span if there is no target.
+
+```
+score = 100 / (1 + e^(−r / 0.10))
+```
+
+| Change from baseline | Score |
+| --- | --- |
+| −20% | 12 |
+| −10% | 27 |
+| 0% | 50 |
+| +5% | 62 |
+| +10% | 73 |
+| +20% | 88 |
+| +30% | 95 |
+
+The curve is centred on 50 so "no change yet" is neutral, and it flattens so one huge jump cannot leave the 0–100 range. **Results** is the unweighted average of those scores. A metric counts only after you log a value (a baseline alone does not). Adding a metric therefore does not pull the average until you update it.
+
+A target is a **progress bar only** (`how far from baseline toward the target`, which may pass 100%). It does not change the score, so a soft target cannot inflate Results and a hard one cannot punish them.
+
+### Consistency, streak, overall
+You set sessions per week (1–7). The other days that week are **planned rest**.
+
+Over a rolling 4 weeks, and not before the day you started:
+
+- Each day is a session slot. Training is a hit. The first `(7 − goal)` non-training days in that Mon–Sun week are planned-rest hits, including days you did not open the app. Any further day without training is a miss.
+- Each active habit on each counted day is a slot. It is a hit only if it is ticked.
+- Today does not count as a missed session until you answer Trained or Rest. Habit ticks count as soon as you mark one.
+- Consistency = (session hits + habit hits) / (session slots + habit slots), as a percent.
+
+**Overall = 70% results + 30% consistency**, rounded. If you have no scored metric yet, overall is consistency. If no day has counted yet, overall is results, or an em dash if neither exists. The score is current form and **can go down**.
+
+**Streak** is consecutive plan-hit days ending today (or yesterday, if you have not answered today). Planned rest counts. It is separate from the old persona streak, which is left untouched.
+
+### Check-in, habits grid, rewards
+Daily check-in: Trained or Rest, tick habits, optionally type a new value for any metric. XP (flat ×1 while this page is on, so the hidden intensity multiplier does not apply): check-in 20, training day 30, each habit 5, personal best 75. The same level curve as before: level L needs `50·L·(L+1)` XP. Level-up still celebrates. **XP and level never go down.** While advanced features are off, the old missed-day XP penalty does not run.
+
+A personal best is a logged value that beats that metric's best (the baseline counts as the first best). The full-screen PB celebration is the existing one. The avatar is the existing bobblehead; its stage now follows **level** (1–2 Couch Starter, 3–4 Getting Going, 5–7 Solid, 8–11 Athlete, 12+ Elite Machine) instead of the old rating.
+
+**Habits** use the old start-with-3 list and the earn-a-slot rule (6 of 7 solid days unlocks one slot). "Trained today" is the check-in toggle, not a grid row, so it is not counted twice. "Stump and liner care" is not offered to new users; if a save already has it active, the row stays.
+
+The habit panel is a month sheet:
+
+- Rows are the current habits. Columns are days 1–31 (or 28–30) of the month you are viewing.
+- Each cell is a checkbox. Future days are disabled. This month and past months can be edited.
+- The **Done** row is that day's ticks ÷ habit count, as a percent.
+- A line chart plots that daily percent across the month (0–100).
+- ‹ › moves month by month, back to the month you started and not past this month.
+- Today's cells write the same `checkins[date].habits` list as the check-in, so they stay in sync and feed consistency. XP for a habit is granted on check-in (or, after you have checked in, when you tick a new one). Editing an earlier day updates consistency and does not grant XP. Unticking never removes XP.
+
+### Hidden, not deleted
+`Show advanced features` lives at the top of Settings and defaults **off**. On, it opens the previous app (badges, Hyrox, photos, exercise library and how-tos, kit, share cards, Iron 75, intensity and depth, the old phone layout). Off returns here. Goals, sessions, habits, photos, XP and the prosthetic side already stored are kept either way.
+
+PostHog stays opt-in: no capture until the user says yes, same events, still no name, photos, weight or typed text.
+
+### Migration
+Existing onboarded saves gain `S.core` (version 4) once:
+
+- Body weight and FTP map from `metrics` (FTP prefers the FTP goal when one exists, and keeps the higher of the test history and the FTP field).
+- Each non-Hyrox goal that has at least one logged result becomes a metric: baseline from the goal, current from the latest result, best from the direction-aware best. Goals that were only picked, and never logged, stay in the advanced list rather than appearing with a template number as if it were a real baseline.
+- Habit ticks and training days become check-ins, so the month grid, the streak and the score chart have history. Those check-ins are marked already-rewarded so XP is not paid again.
+- Weekly sessions default to the recent training-day rate, clamped to 2–6, or 4 when there is not enough history.
+
+`S.goals`, `S.sessions`, `S.habits`, `S.log`, `S.xp` and photos are not removed. New check-ins also write back into sessions and the weight/FTP fields so turning advanced features on still shows the work.
