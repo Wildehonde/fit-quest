@@ -348,9 +348,16 @@ function noteOpen() {
 }
 let analyticsSheetShown = false;
 function maybeAnalyticsAsk() {
-  if (!S.onboarded || R.tab !== 'home' || S.analytics.opt != null || analyticsSheetShown || S.ride?.pending) return;
+  if (!S.onboarded || S.analytics.opt != null || analyticsSheetShown) return;
+  if (S.showAdvanced && (R.tab !== 'home' || S.ride?.pending)) return;
+  if (!S.showAdvanced && R.corePage === 'settings') return;
   analyticsSheetShown = true;
-  setTimeout(() => { if (S.analytics.opt == null && R.tab === 'home' && !S.ride?.pending) openAnalyticsSheet(); }, 360);
+  setTimeout(() => {
+    if (S.analytics.opt != null) return;
+    if (S.showAdvanced && (R.tab !== 'home' || S.ride?.pending)) return;
+    if (!S.showAdvanced && R.corePage === 'settings') return;
+    openAnalyticsSheet();
+  }, 360);
 }
 window.openAnalyticsSheet = () => {
   modal(`<div class="analyticsask"><h2>Help improve Fit Quest?</h2>
@@ -419,7 +426,9 @@ function levelInfo(xp) {
 
 /* ---------- 4) GAME RULES ---------- */
 function addXP(base, why, quiet) {
-  const gained = Math.round(base * PERSONAS[S.persona || 'athlete'].xpMult);
+  // Simple core pays a flat ×1. Intensity multipliers stay on the advanced tracker.
+  const mult = S.showAdvanced ? PERSONAS[S.persona || 'athlete'].xpMult : 1;
+  const gained = Math.round(base * mult);
   const before = levelInfo(S.xp).level;
   S.xp += gained;
   const after = levelInfo(S.xp).level;
@@ -428,6 +437,13 @@ function addXP(base, why, quiet) {
   return gained;
 }
 function applyMissedDays() {
+  if (!S.showAdvanced) {
+    // The simple tracker owns the plan streak. Do not zero a streak or subtract XP while it is on.
+    evaluateHabitWeeks();
+    if (S.challenge && S.challenge.todaysDate !== today()) { S.challenge.todays = {}; S.challenge.todaysDate = today(); }
+    save();
+    return;
+  }
   if (!S.persona) return;
   const P = PERSONAS[S.persona];
   if (S.lastCheckin) {
@@ -456,10 +472,11 @@ function markActiveDay() {
   return true;
 }
 function checkBadges() {
+  const quiet = !S.showAdvanced;
   for (const [id, [icon, title, test]] of Object.entries(BADGES)) {
-    if (!S.badges.includes(id) && test(S)) { S.badges.push(id); S.lastUnlock = `${icon} ${title}`; if (R.tab !== 'log') setTimeout(() => toast(`${icon} Badge unlocked: ${title}`), 1400); }
+    if (!S.badges.includes(id) && test(S)) { S.badges.push(id); S.lastUnlock = `${icon} ${title}`; if (!quiet && R.tab !== 'log') setTimeout(() => toast(`${icon} Badge unlocked: ${title}`), 1400); }
   }
-  const kit = syncKit(); if (kit.length) { S.newKit = [...(S.newKit || []), ...kit]; if (R.tab !== 'log') setTimeout(() => toast(kit.length > 2 ? `🎁 ${kit.length} avatar kit items unlocked · Settings → Avatar` : `🎁 Avatar kit unlocked: ${kit.join(', ')}`), 2200); }
+  const kit = syncKit(); if (kit.length) { S.newKit = [...(S.newKit || []), ...kit]; if (!quiet && R.tab !== 'log') setTimeout(() => toast(kit.length > 2 ? `🎁 ${kit.length} avatar kit items unlocked · Settings → Avatar` : `🎁 Avatar kit unlocked: ${kit.join(', ')}`), 2200); }
 }
 function setPersona(p) {
   const prev = S.persona;
@@ -523,7 +540,7 @@ function updateBaselines() {
     if (g.status !== 'active' || g.baselineDate) continue;
     const d = hasBaseline(g);
     if (d) { g.baselineDate = d; continue; }
-    if (daysLeft(g) <= 0) { g.status = 'parked'; g.parkedOn = today(); S.everParked = true; toast(`⏸️ ${goalDef(g.id).name} parked: no baseline in ${BASELINE_DAYS} days`); }
+    if (daysLeft(g) <= 0) { g.status = 'parked'; g.parkedOn = today(); S.everParked = true; if (S.showAdvanced) toast(`⏸️ ${goalDef(g.id).name} parked: no baseline in ${BASELINE_DAYS} days`); }
   }
   checkGoalSlots();
 }
@@ -539,7 +556,7 @@ function checkGoalSlots() {
     if (daysBetween(from, today()) < SLOT_DAYS) continue;
     S.goalSlots[sp] = (S.goalSlots[sp] || 0) + 1; S.goalSlotAt[sp] = today();
     const nx = nextSuggestion(sp);
-    toast(`🔓 New ${SPORTS[sp][1]} goal slot (${capFor(sp)})!${nx ? ` Next up: ${goalDef(nx).name}` : ''}`, true);
+    if (S.showAdvanced) toast(`🔓 New ${SPORTS[sp][1]} goal slot (${capFor(sp)})!${nx ? ` Next up: ${goalDef(nx).name}` : ''}`, true);
   }
 }
 const pendingBaselines = () => S.goals.filter(g => g.status === 'active' && !g.baselineDate).sort((a, b) => daysLeft(a) - daysLeft(b));
@@ -564,7 +581,7 @@ function evaluateHabitWeeks() {
     H.weekLog.push({ week: ws, hits, avail, strong });
     if (strong) {
       H.weakWeeks = 0;
-      if (H.paused.length) { H.active.push(H.paused.pop()); H.pausedNote = null; toast('Strong week: paused habit restored'); }
+      if (H.paused.length) { H.active.push(H.paused.pop()); H.pausedNote = null; if (S.showAdvanced) toast('Strong week: paused habit restored'); }
       else if (H.slots < HABITS.length + H.wishlist.length) { H.slots++; H.earnedSlots++; addXP(XP.slot, 'habit slot unlocked', true); H.pendingSlot = true; S.lastUnlock = '🔓 New habit slot'; }
     } else {
       H.weakWeeks++;
@@ -625,8 +642,11 @@ function lineChart(pts, o = {}) {
   const W = 340, H = o.h || 190, L = 36, R = 10, T = 14, B = 24, col = o.color || '#ff5a1f', gid = 'g' + uid();
   if (!pts.length) return `<div class="empty">No data yet. Log a session to start the chart.</div>`;
   const ys = pts.map(p => p.y).concat(o.target != null ? [o.target] : []);
-  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo === hi) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (o.ymin != null) lo = o.ymin;
+  if (o.ymax != null) hi = o.ymax;
+  if (lo === hi) { lo -= 1; hi += 1; }
+  else if (o.ymin == null && o.ymax == null) { const pad = (hi - lo) * 0.12; lo -= pad; hi += pad; }
   const t0 = new Date(pts[0].d).getTime(), t1 = new Date(pts.at(-1).d).getTime(), span = Math.max(1, t1 - t0);
   const X = p => pts.length === 1 ? (L + W - R) / 2 : L + (new Date(p.d).getTime() - t0) / span * (W - L - R);
   const Y = v => T + (o.invert ? (v - lo) / (hi - lo) : 1 - (v - lo) / (hi - lo)) * (H - T - B), fv = o.fmt || fmtNum, fa = o.fmt || fmtAx;
@@ -770,6 +790,18 @@ const AV_STAGES = [ // soft round build -> lean muscular athlete. Rating thresho
   { min: 80, name: 'Elite Machine',  torso: 0.92, belly: 0,    sh: 1.32, bi: 1.38, abs: 0.95, cheek: 0.95, leg: 0.95 },
 ];
 const avStage = r => AV_STAGES.reduce((a, s, i) => r >= s.min ? i : a, 0);
+// Simple core grows the same five drawings with level, not with the old 40–99 rating.
+function levelStage(level) {
+  if (level >= 12) return 4;
+  if (level >= 8) return 3;
+  if (level >= 5) return 2;
+  if (level >= 3) return 1;
+  return 0;
+}
+function avatarStageIndex() {
+  if (S.showAdvanced) return avStage(overall(S));
+  return levelStage(levelInfo(S.xp).level);
+}
 const SKINS = ['#f7d7bd', '#efc19c', '#d9a074', '#b07a52', '#7d5236', '#55372a'];
 const HAIRS = { short: 'Short', buzz: 'Buzz cut', curly: 'Curly', swept: 'Swept back', bald: 'Bald' };
 const HAIR_COLS = ['#2b1d14', '#5a3a22', '#8a5a2b', '#c99a4a', '#9a9a9a', '#b8381e'];
@@ -800,7 +832,7 @@ const kitOn = k => KIT[k][3](S) && avatarState().kit[k];
 const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, n >> 8 & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f)))); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
 // o: { stage, from (stage to animate from), mood: idle|celebrate|slump, size, static (no anim), kit override }
 function avatarSVG(o = {}) {
-  const A = avatarState(), st = AV_STAGES[o.stage ?? avStage(overall(S))], fr = AV_STAGES[o.from ?? o.stage ?? avStage(overall(S))];
+  const A = avatarState(), st = AV_STAGES[o.stage ?? avatarStageIndex()], fr = AV_STAGES[o.from ?? o.stage ?? avatarStageIndex()];
   const kit = o.kit || Object.fromEntries(Object.keys(KIT).map(k => [k, kitOn(k)]));
   const skin = A.skin, skinD = shade(skin, 0.86), hair = A.hairCol, side = prostheticSide();
   const shirt = kit.hoodie ? '#474c59' : kit.trisuit ? '#1f2c5e' : '#ff5a1f', shirtD = shade(shirt, 0.82), shorts = kit.trisuit ? '#1f2c5e' : '#232838';
@@ -870,7 +902,7 @@ function avatarSVG(o = {}) {
 function settleAvatars() {
   const els = document.querySelectorAll('svg.av [data-to]'); if (!els.length) return;
   requestAnimationFrame(() => setTimeout(() => els.forEach(e => { e.style.transform = e.dataset.to; }), 60));
-  const cur = avStage(overall(S)); if (S.avShown !== cur) { S.avShown = cur; save(); }
+  const cur = avatarStageIndex(); if (S.avShown !== cur) { S.avShown = cur; save(); }
 }
 /* ---------- 9c) DAILY ENERGY (avatar ride loop, phone-local) ---------- */
 const ENERGY_XP = 25; // base; persona multiplier applies on claim
@@ -917,6 +949,7 @@ function grantWorkoutEnergy(sessions) {
 function energyNote(e) { return e.started ? '⚡ Energy full · on a ride' : `⚡ Energy ${e.value}/100`; }
 let energySheetShown = false;
 function maybeEnergyReward() {
+  if (!S.showAdvanced) return;
   if (!S.onboarded || R.tab !== 'home' || !S.ride?.pending || energySheetShown) return;
   energySheetShown = true; setTimeout(() => { if (S.ride?.pending && R.tab === 'home') openEnergyReward(); }, 280);
 }
@@ -953,7 +986,7 @@ function avMood() {
 }
 const celebrate = () => { S.celebrateUntil = Date.now() + 15 * 60 * 1000; };
 function avatarImage(mood = 'idle') { // static SVG -> Image, for canvas share cards
-  const cur = avatarSVG({ mood, static: true, from: avStage(overall(S)) });
+  const cur = avatarSVG({ mood, static: true, from: avatarStageIndex() });
   return new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(cur); });
 }
 
@@ -969,6 +1002,13 @@ window.go = go;
 
 function render() {
   if (syncEnergyDay()) save();
+  if (!S.showAdvanced && typeof renderSimple === 'function') {
+    try { return renderSimple(); }
+    catch (err) { console.error(err); const v = $('#view'); if (v) v.innerHTML = `<div class="panel warn"><b>Could not draw the simple tracker.</b><pre>${esc(String(err.stack || err.message || err))}</pre></div>`; return; }
+  }
+  document.body.classList.remove('simple', 'onboard');
+  if (typeof unwrapBar === 'function') unwrapBar();
+  const mid = $('#headmid'); if (mid) mid.innerHTML = '';
   const on = S.onboarded;
   $('#nav').style.display = on ? 'flex' : 'none';
   document.querySelector('#nav [data-tab="train"]').style.display = S.depth === 'detailed' ? '' : 'none';
@@ -1440,7 +1480,7 @@ const MORE = {
         <p class="muted">Off unless you turn it on. A random id only. Never your name, photos, weight, FTP, or anything you type.</p></div>
       <div class="row"><button class="ghost" onclick="exportData()">Export data (JSON)</button>
       <button class="ghost danger" onclick="if(confirm('Wipe all data, including photos?')){localStorage.removeItem(STORE_KEY);localStorage.removeItem(V1_KEY);indexedDB.deleteDatabase('fitquest-photos');location.reload()}">Reset all</button></div>
-      <p class="muted center">Fit Quest v3.10 · all data stays in this browser</p>`;
+      <p class="muted center">Fit Quest v4.0 · all data stays in this browser</p>`;
   },
 };
 const rangeSeg = () => `<div class="range">${[['4w', '4W'], ['3m', '3M'], ['all', 'All']].map(([k, l]) => `<button class="${R.range === k ? 'on' : ''}" onclick="R.range='${k}';render()">${l}</button>`).join('')}</div>`;
@@ -1636,7 +1676,7 @@ function saveSession(id, sets, quiet, sport) {
 }
 function pbMoment(big, small) {
   const el = $('#pb'); el.innerHTML = `<div class="burst"></div><div class="pbt">PB!</div><div class="pbv">${esc(big)}</div><div class="pbs">${esc(small)}</div>`;
-  el.classList.remove('hidden'); el.onclick = () => el.classList.add('hidden'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.add('hidden'), 2600);
+  el.classList.remove('hidden'); el.onclick = () => el.classList.add('hidden'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.add('hidden'), 8000);
   navigator.vibrate?.([60, 40, 120]);
 }
 
@@ -1780,7 +1820,7 @@ async function seedDemo() {
   await loadPhotos(); checkBadges(); save();
 }
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.search.includes('nosw')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 (async function boot() {
   if (location.search.includes('demo')) { await seedDemo(); history.replaceState(null, '', location.pathname); }
   await loadPhotos(); applyMissedDays(); updateBaselines(); checkBadges(); noteOpen(); save(); render();
