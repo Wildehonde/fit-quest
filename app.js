@@ -286,7 +286,7 @@ let S = load();
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
 
 /* ---------- 2b) OPT-IN ANALYTICS (PostHog; no-op until a key is set and the user opts in) ---------- */
-const TRACK_EVENTS = new Set(['app_open', 'onboarding_complete', 'workout_logged', 'energy_filled', 'ride_started', 'ride_reward_claimed', 'streak_break', 'comeback', 'analytics_opt_in', 'analytics_opt_out']);
+const TRACK_EVENTS = new Set(['app_open', 'onboarding_complete', 'workout_logged', 'energy_filled', 'ride_started', 'ride_reward_claimed', 'streak_break', 'comeback', 'analytics_opt_in', 'analytics_opt_out', 'checkin_saved']);
 const sessionFlags = { onboarded: false, opened: false };
 function analyticsShape(raw) {
   const a = raw && typeof raw === 'object' ? raw : {};

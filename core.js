@@ -434,7 +434,7 @@ window.coreSubmit = () => {
   rec.granted = rec.granted || { habits: [] };
   rec.granted.habits = rec.granted.habits || [];
   let xp = 0;
-  if (!rec.granted.checkin) { rec.granted.checkin = true; xp += addXP(XP.checkin, 'check-in', true); }
+  if (!rec.granted.checkin) { rec.granted.checkin = true; xp += addXP(XP.checkin, 'check-in', true); track('checkin_saved'); }
   if (rec.trained && !rec.granted.session) { rec.granted.session = true; xp += addXP(XP.session, 'session', true); }
   for (const id of rec.habits || []) {
     if (!rec.granted.habits.includes(id)) { rec.granted.habits.push(id); xp += addXP(HABIT_XP, 'habit', true); }
