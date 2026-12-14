@@ -545,7 +545,12 @@ async function boot() {
   if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
 }
 async function refresh() {
-  try { await loadAll(); } catch (e) { console.error(e); $('#app').innerHTML = `<div class="auth panel"><h2>Couldn't load your data</h2><p class="muted">Check your connection, then try again.</p><button type="button" onclick="location.reload()">Try again</button></div>`; return; }
+  try { await loadAll(); } catch (e) {
+    console.error(e);
+    const detail = [e && e.code, e && e.message].filter(Boolean).join(': ');
+    $('#app').innerHTML = `<div class="auth panel"><h2>Couldn't load your data</h2><p class="muted">Check your connection, then try again. If it keeps happening, send a screenshot of this box.</p>${detail ? `<p class="small muted"><code>${esc(detail)}</code></p>` : ''}<button type="button" onclick="location.reload()">Try again</button> <button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
+    return;
+  }
   render();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D && V.draft && V.draft.day !== today()) { V.draft = null; render(); } });
