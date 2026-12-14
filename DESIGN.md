@@ -40,6 +40,20 @@ Each phase ends with screenshots and Matt's OK before anything goes live.
 4. **Friends**: invites, opt-in friends board, server-side coach. Measure day-7 and day-28 check-ins with 3 to 5 friends over 4 weeks.
 5. **Public launch**: landing, sign-up, privacy page, data export and delete; optional Strava or step import and web push.
 
+## v5.0 built (phase 2, 14 Dec 2026)
+Service worker cache `fq-v5.0.0`. The old v3/v4 code (`core.js`, `howto.js`, the old `app.js`) is removed; it stays in git history. A browser's old `fitquest-v2` save is never deleted.
+
+- **Files:** `app.js` (the page), `import-v4.js` (bring v4 data over), `vendor/supabase.js` (supabase-js 2.120 UMD, no build step), `tests/` (end-to-end tests against a local stand-in for Supabase).
+- **Sign-in:** email magic link (`signInWithOtp`, redirect back to the page). No passwords.
+- **Setup:** name, sessions per week, pick 3 habits, one optional metric. If the browser holds a v4 save, a "Bring over my data" card skips setup.
+- **v4 import:** profile name, weekly goal and XP; active habits (unknown or sensitive v4 habit ids get neutral names); metrics with baseline and target; every logged value as a metric entry (a scored metric with no dated value gets today's current value); every day as a check-in marked as already rewarded. Days already in the account are skipped. Also works from an exported JSON file. Runs once per browser (`fitquest-v5-imported`).
+- **Today:** the planned session from this week's accepted plan (or "Train today?"), Swap (Gym, Run, Walk, Ride, Swim, Class, Sport, Mobility, Other), Rest day, tick for trained, then habit ticks and one Save button showing the XP still to earn. Status is stored as `trained`, `rest`, or `skipped` (not answered).
+- **XP:** check-in 20, training day 30, habit 5, personal best 75. Stored on the profile; never goes down. Levels and stage names as v4.
+- **This week:** Mon to Sun with done, rest, planned rest and missed days, using the v4 rest-budget rule. "Plan this week" sets a session or Rest per day (saved as an accepted plan).
+- **Score, metrics, habit grid:** v4 maths unchanged. Metrics log a new value inline; a value that beats the best gets the PB celebration. Habits are rows with `active_from`/`active_to`, so stopping a habit keeps its history. Past days in the grid are editable without XP; ticking today after saving grants the habit XP.
+- **Coach panels:** the morning note shows when a `coach_notes` row of kind `morning` exists for today or yesterday; otherwise a "coach starts soon" line. The weekly recap shows the latest `recap` note from the last 7 days and any `suggested` plan for this week or later, with Use this plan (accepts it, dismisses the old one, adds any `habit_changes: [{add, icon}]`) and Edit.
+- **Dropped from v4:** score-over-time chart, avatar drawing (an initial badge stands in), Settings toggle for the old app.
+
 ## Earlier versions (summary)
 - **v1 to v2 (Oct 2026)**: phone-first game with XP, levels, streaks, a bobblehead avatar, an athlete card, earn-your-habits slots, progress photos and Iron 75 challenge tiers.
 - **v3 (Oct to Nov 2026)**: goals-based tracking across six sports with 14-day baselines, a goal cap, bar charts, how-to animations, Hyrox race logging, offline PWA, avatar daily energy, and opt-in PostHog analytics.
