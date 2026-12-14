@@ -13,3 +13,4 @@ from the PostgREST GitHub releases), Node with Playwright.
     mkdir -p tests/out
     node tests/e2e-new-user.js          # sign-in, setup, check-in, PB, plan, settings
     node tests/e2e-import-v4.js         # bring v4 data over from the browser
+    tests/coach-test.sh                 # the coach connector, run in Deno (npx deno)

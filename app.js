@@ -80,6 +80,8 @@ async function loadAll() {
     const r = await sb.from('profiles').insert({ user_id: user.id }).select().single();
     if (r.error) throw r.error; profile = r.data;
   }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the coach writes in the person's own morning
+  if (tz && profile.timezone !== tz) { const r = await sb.from('profiles').update({ timezone: tz }).eq('user_id', user.id); if (!r.error) profile.timezone = tz; }
   D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data };
   V.draft = null;
 }

@@ -54,6 +54,15 @@ Service worker cache `fq-v5.0.0`. The old v3/v4 code (`core.js`, `howto.js`, the
 - **Coach panels:** the morning note shows when a `coach_notes` row of kind `morning` exists for today or yesterday; otherwise a "coach starts soon" line. The weekly recap shows the latest `recap` note from the last 7 days and any `suggested` plan for this week or later, with Use this plan (accepts it, dismisses the old one, adds any `habit_changes: [{add, icon}]`) and Edit.
 - **Dropped from v4:** score-over-time chart, avatar drawing (an initial badge stands in), Settings toggle for the old app.
 
+## v5.1 Claude coach (phase 3, 14 Dec 2026)
+- **Connector:** `supabase/functions/fitquest-coach/index.ts`, a Supabase Edge Function that speaks MCP (streamable HTTP, JSON responses, no dependencies). Three tools: `get_week` (today in the person's time zone, goal, sessions this and last week, this week's plan, last 14 days with habits done and missed, metrics with start, now, best, target, a week and four weeks ago, recent notes), `write_coach_note` (morning or recap, one per day and kind), `suggest_plan` (a Monday, one session or Rest per day, optional one habit to add; replaces earlier suggestions for that week).
+- **Access:** the URL carries `?key=<FITQUEST_CONNECTOR_KEY>`; a wrong or missing key gets 404. The function serves one person, `FITQUEST_OWNER_EMAIL`. It uses the service key Supabase provides to functions, so it can write coach notes, which people cannot.
+- **Time zone:** the app saves the browser's time zone to `profiles.timezone` on load; the connector uses it for "today".
+- **Rules:** `coach/COACH.md` (voice, morning note, Sunday recap and plan, never-list).
+- **Schedule:** two scheduled Claude tasks on Matt's account, 06:30 daily and Sunday 18:00 local, each using the FitQuest connector and sending a phone notification.
+- **Schema:** grants for the Data API added to `schema.sql` (newer Supabase projects do not expose tables automatically).
+- Tested locally: `tests/coach-test.sh` runs the function in Deno against the test database (wrong key, initialize, tools/list, each tool, a bad plan).
+
 ## Earlier versions (summary)
 - **v1 to v2 (Oct 2026)**: phone-first game with XP, levels, streaks, a bobblehead avatar, an athlete card, earn-your-habits slots, progress photos and Iron 75 challenge tiers.
 - **v3 (Oct to Nov 2026)**: goals-based tracking across six sports with 14-day baselines, a goal cap, bar charts, how-to animations, Hyrox race logging, offline PWA, avatar daily energy, and opt-in PostHog analytics.
