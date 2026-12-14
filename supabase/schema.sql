@@ -105,3 +105,12 @@ begin
 end $$;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- Expose the tables to the Data API. Newer Supabase projects no longer do this
+-- automatically; without it every request fails with "permission denied".
+-- Row-level security above still limits each person to their own rows.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on public.profiles, public.habits, public.checkins,
+  public.metrics, public.metric_entries, public.plans to authenticated;
+grant select on public.coach_notes to authenticated;
+grant all on all tables in schema public to service_role;

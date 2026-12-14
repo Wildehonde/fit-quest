@@ -80,6 +80,8 @@ async function loadAll() {
     const r = await sb.from('profiles').insert({ user_id: user.id }).select().single();
     if (r.error) throw r.error; profile = r.data;
   }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the coach writes in the person's own morning
+  if (tz && profile.timezone !== tz) { const r = await sb.from('profiles').update({ timezone: tz }).eq('user_id', user.id); if (!r.error) profile.timezone = tz; }
   D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data };
   V.draft = null;
 }
@@ -545,7 +547,12 @@ async function boot() {
   if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
 }
 async function refresh() {
-  try { await loadAll(); } catch (e) { console.error(e); $('#app').innerHTML = `<div class="auth panel"><h2>Couldn't load your data</h2><p class="muted">Check your connection, then try again.</p><button type="button" onclick="location.reload()">Try again</button></div>`; return; }
+  try { await loadAll(); } catch (e) {
+    console.error(e);
+    const detail = [e && e.code, e && e.message].filter(Boolean).join(': ');
+    $('#app').innerHTML = `<div class="auth panel"><h2>Couldn't load your data</h2><p class="muted">Check your connection, then try again. If it keeps happening, send a screenshot of this box.</p>${detail ? `<p class="small muted"><code>${esc(detail)}</code></p>` : ''}<button type="button" onclick="location.reload()">Try again</button> <button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
+    return;
+  }
   render();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D && V.draft && V.draft.day !== today()) { V.draft = null; render(); } });
