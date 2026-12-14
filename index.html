@@ -16,25 +16,11 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header id="topbar">
-  <div class="brand">FIT<span>QUEST</span></div>
-  <div id="headmid"></div>
-  <div id="levelbox"></div>
-</header>
-<main id="view"></main>
-<nav id="nav">
-  <button data-tab="home"><i>🏠</i><span>Home</span></button>
-  <button data-tab="card"><i>🃏</i><span>Card</span></button>
-  <button data-tab="train"><i>🏋️</i><span>Train</span></button>
-  <button data-tab="challenge"><i>🔥</i><span>Iron 75</span></button>
-  <button data-tab="photos"><i>📸</i><span>Photos</span></button>
-  <button data-tab="more"><i>☰</i><span>More</span></button>
-</nav>
-<div id="modal" class="hidden"></div>
-<div id="pb" class="hidden"></div>
-<div id="toast"></div>
-<script src="howto.js"></script>
+<div id="app"><p class="boot">Loading…</p></div>
+<div id="modal" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/supabase.js"></script>
+<script src="import-v4.js"></script>
 <script src="app.js"></script>
-<script src="core.js"></script>
 </body>
 </html>
