@@ -63,6 +63,18 @@ Service worker cache `fq-v5.0.0`. The old v3/v4 code (`core.js`, `howto.js`, the
 - **Schema:** grants for the Data API added to `schema.sql` (newer Supabase projects do not expose tables automatically).
 - Tested locally: `tests/coach-test.sh` runs the function in Deno against the test database (wrong key, initialize, tools/list, each tool, a bad plan).
 
+## v5.2 gauntlet polish (15 Dec 2026, on a branch, not live)
+Built in a gauntlet loop: blind judges compared each change with the previous version, and test-user agents who never saw the code ran the key jobs. A change shipped only if it won the blind comparison, no test user did worse, and every check stayed green. Harness and ledger: `gauntlet/`. Service worker cache `fq-v5.2.0`.
+
+- **Today matches the coach.** With no accepted plan, Today shows the coach's suggested session ("Run · Coach suggests"). The session row has Swap, Rest day and a labelled **Done**. Swapping no longer marks the session done. Controls stay in place after tapping (the option that no longer applies is greyed out), so rows never move under a quick tap. Once nothing has changed since saving, the button becomes a quiet "✓ Saved for today".
+- **Save reward:** a toast at the top ("+60 XP · Run recorded") that never covers the Save button.
+- **This week** shows suggested days dashed. **Weekly recap** shows the plan as seven labelled days with today marked, plus any habit it adds. After "Use this plan" the card stays with "Plan in use" and Change it.
+- **Metrics:** change in the metric's own units and direction ("↓ 2.4 kg since start", "1:35 faster"), "3.6 kg to go to 78 kg" on every row, a sparkline, a labelled score, "Log kg" buttons, the unit in the log box and a live preview of the new value. Score maths unchanged.
+- **Empty, loading, error:** the first load fails fast (no retries, 15 s timeout) into an error box with Try again in place. Loading shows a branded skeleton. Before the first score there is a "No score yet" ring (the en dash glyph rendered as a white box). Empty Today, metrics and grid offer one-tap habit and metric chips.
+- **Setup:** two steps. Step 1: name (optional), sessions per week (1 to 7 picker, default 4), and three suggested habits already picked. Step 2: pick one number to improve. A preset asks only "Where are you now?" and "Goal: down to/up to"; "Something else" shows the custom fields. Old-data import sits behind "Used Fit Quest before?" and opens on its own when a v4 save is found.
+- **Phone:** a one-row header that doesn't stick (avatar, streak, XP bar, gear). The habit grid shows the 7 days ending today, with week paging and names truncated (full name in a title). Modals are bottom sheets that are always in view. Desktop keeps the full month.
+- **Accessibility:** primary buttons use dark text on the same orange (6.2:1). axe WCAG 2.1 AA violations went from 55 to 0. Fonts: one variable Inter face, and the unused Barlow 600 is removed.
+
 ## Earlier versions (summary)
 - **v1 to v2 (Oct 2026)**: phone-first game with XP, levels, streaks, a bobblehead avatar, an athlete card, earn-your-habits slots, progress photos and Iron 75 challenge tiers.
 - **v3 (Oct to Nov 2026)**: goals-based tracking across six sports with 14-day baselines, a goal cap, bar charts, how-to animations, Hyrox race logging, offline PWA, avatar daily energy, and opt-in PostHog analytics.

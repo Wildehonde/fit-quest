@@ -19,3 +19,28 @@ Judge's top three:
 | Accept the coach plan, Friday to swim | desktop | yes | 8 | The plan editor opens out of view; the plan is a text line |
 | Log weight 81.2, how far to goal? | phone | yes | 13 | No "kg to go"; "+3% from start" reads as a gain; the target is only in Settings |
 | Fix last Thursday's water, explain score | desktop | yes | 8 | The score gives no clue what to do; the grid is at the very bottom |
+
+## Round 1 (15 Dec)
+Three builders, one area each. Each was judged blind against round 0, A/B shuffled.
+| Change | Blind picks | Test user | Result |
+| --- | --- | --- | --- |
+| Today, week and recap tell one story; plan as 7 days; reward toast at the top | 16/16 | record today: 6 → 6 commands, now confident; accept plan: 8 → 7 | shipped |
+| Metrics in own units, kg to go, sparkline, labelled score | 8/8 | log weight: 13 → 6 commands, answered correctly | shipped |
+| Fail-fast error, skeleton loader, empty score, inline add chips | 10/10 | – | shipped |
+Gates after merge: e2e pass, axe 54, 0 console errors, 72.0 KB (over the +15% budget on our own files; raised with the owner).
+
+## Round 2 (15 Dec)
+| Change | Blind picks | Test user | Result |
+| --- | --- | --- | --- |
+| Phone: one-row header, 7-day grid with week paging, bottom sheets | 8/8 | fix a past day on a phone: done in 15 commands (no phone baseline) | shipped |
+| Labelled Done, swap doesn't tick, quiet saved state, dark-on-orange buttons, trims | 13/13 | record today: 6 → 8, 1 wrong turn (rows moved after Done) | redo |
+| Redo: controls stay put after tapping | 10/10 | record today: 7, no wrong turns | shipped |
+| Guided 3-step setup | 4/4 (2 judges) | setup: 7 → 13 commands | redo |
+| Redo: 2 steps, habits pre-picked | 2/2 | setup: 7 commands | shipped |
+Then by hand: the last two contrast issues (future grid days, days before start). axe 0.
+
+## Round 3: full re-run (15 Dec)
+**Blind judge vs best in class (same 14 screens, fresh judge):** overall 4 → 5.5; mean of the screens 4.7 → 5.7. Error state 1 → 7, phone grid 3 → 5, log weight 4 → 6, empty day 4 → 5.
+**Test users (fresh, same jobs):** setup 7 → 8 commands; record today 6 → 6; accept plan + Friday swim 8 → 6; log weight + how far 13 → 8 (now answered from the screen, not from Settings); fix past day + explain score 8 → 6. All completed.
+**Gates:** e2e pass, axe 55 → 0, console errors 0, ready about 1 s, our files 61.9 → 73.4 KB (about 1% of the whole page).
+**Judge's top three now:** (1) ticks need a separate Save while the grid and Settings save instantly; (2) the week shows twice (This week and the recap plan) and the page repeats itself; (3) score oddities with real data (push-ups 100 with 9 reps to go, plank 99 with no target) and truncated grid names.

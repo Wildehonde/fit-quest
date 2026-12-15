@@ -12,7 +12,7 @@ const JOB = {
   's-long': 'A person with long names and many habits', 's-error': 'The data failed to load', 's-loading': 'The page is loading',
 };
 const SINGLE = ['desktop/j7-overview-1-page', 'desktop/j1-onboard-1-signin', 'desktop/j1b-setup-1-setup', 'desktop/j6-recap-1-recap', 'desktop/j9-settings-1-settings', 'desktop/s-empty-1-empty',
-  'phone/j2-checkin-1-today', 'phone/j2-checkin-2-ticked', 'phone/j2-checkin-3-saved', 'phone/j4-log-1-log-open', 'phone/j6-recap-1-recap', 'phone/j8-grid-1-grid', 'phone/s-long-1-long', 'phone/s-error-1-error'];
+  'phone/j2-checkin-1-today', 'phone/j2-checkin-2-ticked', 'phone/j2-checkin-3-saved', 'phone/j4-log-1-log-open', 'phone/j6-recap-1-recap', 'phone/j8-grid-1-grid', 'phone/s-long-1-long', 'phone/s-error-1-error-3s'];
 const jobOf = f => JOB[path.basename(f).replace(/-\d+-.*$/, '')] || '';
 const shuffle = (arr, s = 11) => arr.map(x => [x, (s = (s * 16807) % 2147483647)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
 
