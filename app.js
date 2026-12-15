@@ -482,7 +482,7 @@ const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturd
 const planAdds = pl => (pl.habit_changes || []).filter(h => h.add && !D.habits.some(x => x.name === h.add && !x.active_to));
 function planActions(pl) { // accept a suggested plan: any habit it adds is opt-in, off by default
   return `${planAdds(pl).map(h => `<label class="optin"><input type="checkbox" id="ph-${pl.id}"><span>Also add a daily habit: ${esc(h.icon || '✨')} ${esc(h.add)}</span></label>`).slice(0, 1).join('')}
-    <div class="row"><button type="button" id="use-${pl.id}" onclick="usePlan('${pl.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${pl.week_start}','${pl.id}')">Change plan</button></div>`;
+    <div class="row"><button type="button" onclick="usePlan('${pl.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${pl.week_start}','${pl.id}')">Change plan</button></div>`;
 }
 function weekPace(plan) { // headline answer to "how is my week going"
   const ws = weekStart(today()), goal = weeklyGoal(), done = sessionsThisWeek(), need = goal - done;
@@ -494,26 +494,21 @@ function weekPace(plan) { // headline answer to "how is my week going"
 }
 function weekBlock() {
   const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws), sp = !p && planFor(ws, 'suggested');
-  const days = DOW.map((k, i) => { // actual days so far plus the accepted plan; a pending suggestion is drawn only in Weekly recap
-    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] || 'Rest' : null;
+  const days = DOW.map((k, i) => { // days so far, then the accepted plan or the coach's pending suggestion (dashed)
+    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] || 'Rest' : sp ? sp.days[k] || 'Rest' : null;
     let cl = '', mark = '·', label = plan || '';
     if (d < today() || (d === today() && answered(r))) {
       if (c.trained) { cl = 'done'; mark = '✓'; label = (r && r.session_type) || 'Trained'; }
       else if (c.rest) { cl = 'rest'; mark = '☾'; label = 'Rest'; }
       else if (c.miss) { cl = 'miss'; mark = '✕'; label = 'Missed'; }
       else if (c.before) { cl = 'before'; mark = ''; label = ''; }
-    } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } else if (plan) mark = SESSION_ICON[plan] || '•'; }
+    } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } else if (plan) mark = SESSION_ICON[plan] || '•'; if (sp) cl += ' sug'; }
     if (d === today()) cl += ' today';
     return `<div class="day ${cl}">${d === today() ? 'Today' : DAY3[i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
   }).join('');
-  const foot = sp ? `<p class="sugline">Your coach suggested a plan · <button type="button" class="link" onclick="seeSuggestion('${sp.id}')">See Weekly recap</button></p>`
+  const foot = sp ? '<p class="muted sugnote">Dashed days are your coach\'s suggestion. Use or change it in Weekly recap.</p>'
     : `<button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Change plan' : 'Plan this week'}</button>`;
   return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p)}<div class="week">${days}</div>${foot}</section>`;
-}
-window.seeSuggestion = id => { // jump to the coach's reasoning and its accept button
-  const b = document.getElementById('use-' + id); if (!b) return;
-  b.closest('section').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  b.focus({ preventScroll: true });
 }
 const SESS_WORD = { Gym: 'gym session', Sport: 'sport session', Mobility: 'mobility session', Other: 'session' };
 // What moved the score since 7 days ago: the part that moved most, with the facts behind it.
@@ -593,7 +588,9 @@ function recapBlock() {
   const pl = sug || D.plans.find(p => p.status === 'accepted' && p.source === 'coach' && p.week_start >= ws);
   if (!n && !pl) return '';
   const planLine = !pl ? '' : sug ? `<h4 class="ph">Coach's plan for ${pl.week_start === ws ? 'this week' : 'the week of ' + niceDate(pl.week_start)}</h4>${planWeek(pl)}<p class="ptr">Nothing changes until you use it.</p>${planActions(sug)}`
-    : `<p class="planline">✓ Using your coach's plan${pl.week_start === ws ? '' : ' for the week of ' + niceDate(pl.week_start)} <button type="button" class="link" onclick="editPlan('${pl.week_start}')">Change plan</button></p>`;
+    : `<h4 class="ph">Plan for ${pl.week_start === ws ? 'this week' : 'the week of ' + niceDate(pl.week_start)}</h4>${planWeek(pl)}
+      ${(pl.habit_changes || []).filter(h => h.add && D.habits.some(x => x.name === h.add && !x.active_to)).map(h => `<p class="muted">Habit added: ${esc(h.icon || '✨')} ${esc(h.add)}</p>`).join('')}
+      <div class="inuse"><b>✓ Plan in use.</b> It now drives Today and This week. <button type="button" class="link" onclick="editPlan('${pl.week_start}')">Change plan</button></div>`;
   return `<section class="panel recap"><h3>Weekly recap <small>${n ? niceDate(n.day) + ' · by your coach' : ''}</small></h3>${n ? n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('') : ''}${planLine}</section>`;
 }
 function habitGrid() {
@@ -617,7 +614,7 @@ function habitGrid() {
     ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
 function mainPage() {
-  return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${(V.recapTop = V.recapTop || !!pendingPlan()) ? recapBlock() + scoreBlock() + metricsBlock() : scoreBlock() + metricsBlock() + recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
 }
 
 /* ---------- sign-in and first setup ---------- */
