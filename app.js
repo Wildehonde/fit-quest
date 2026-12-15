@@ -237,7 +237,7 @@ window.gridTick = (day, id, on) => run(async () => {
   await saveCheckin(day, patch);
   await addXP(xp);
 });
-window.shiftMonth = n => { const [y, m] = viewedMonth().split('-').map(Number); const d = new Date(y, m - 1 + n, 1); V.month = iso(d).slice(0, 7); render(); };
+window.shiftMonth = n => { if (innerWidth < 820) { V.gEnd = addDays(V.gEnd < today() ? V.gEnd : today(), 7 * n); return render(); } const [y, m] = viewedMonth().split('-').map(Number); const d = new Date(y, m - 1 + n, 1); V.month = iso(d).slice(0, 7); render(); };
 function viewedMonth() { const min = started().slice(0, 7), max = today().slice(0, 7); return clamp2(V.month || max, min, max); }
 const clamp2 = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 
@@ -371,7 +371,7 @@ window.settings = () => {
 };
 
 /* ---------- modal + celebrate ---------- */
-function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.onclick = e => { if (e.target === m) closeModal(); }; }
+function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
 window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; };
 function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst">🏆</div><h2>${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); }
 
@@ -399,7 +399,7 @@ function header() {
     <div class="hstat"><b>${streak()}</b><small>day streak</small></div>
     <div class="hstat wide-only"><b>${sessionsThisWeek()}/${weeklyGoal()}</b><small>sessions this week</small></div>
     <div class="xp"><b>LV ${L.level}</b> · ${D.profile.xp.toLocaleString('en-GB')} XP<div class="bar"><i style="width:${L.pct}%"></i></div><small>${L.toNext} XP to level ${L.level + 1}</small></div>
-    <button type="button" class="ghost sm" onclick="settings()">Settings</button>
+    <button type="button" class="ghost sm set" onclick="settings()" aria-label="Settings">⚙<span> Settings</span></button>
   </header>`;
 }
 function coachNote() {
@@ -487,31 +487,24 @@ function recapBlock() {
   return `<section class="panel recap"><h3>Weekly recap <small>${n ? niceDate(n.day) + ' · by your coach' : ''}</small></h3>${n ? n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('') : ''}${planLine}</section>`;
 }
 function habitGrid() {
-  const ym = viewedMonth(), [y, mo] = ym.split('-').map(Number), dim = new Date(y, mo, 0).getDate();
-  const first = `${ym}-01`, last = `${ym}-${String(dim).padStart(2, '0')}`;
-  const hs = D.habits.filter(h => h.active_from <= last && (!h.active_to || h.active_to > first));
-  const label = new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const canPrev = ym > started().slice(0, 7), canNext = ym < today().slice(0, 7);
-  const nav = `<div class="hmonth"><button type="button" class="ghost sm" ${canPrev ? '' : 'disabled'} onclick="shiftMonth(-1)" aria-label="Previous month">‹</button><b>${label}</b><button type="button" class="ghost sm" ${canNext ? '' : 'disabled'} onclick="shiftMonth(1)" aria-label="Next month">›</button></div>`;
-  if (!hs.length) return `<section class="panel"><div class="hhead"><h3>Habits this month</h3>${nav}</div><div class="empty"><p><b>Your month of habits shows up here</b>Each habit gets a row and every tick fills a day.</p><button type="button" class="ghost sm" onclick="openSettingsAt('habit')">+ Add a habit</button></div></section>`;
-  const days = [...Array(dim)].map((_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`);
-  const head = days.map(d => `<th class="${d === today() ? 'is-today' : ''} ${d > today() ? 'is-future' : ''}"><span>${+d.slice(8)}</span><small>${'SMTWTFS'[dateOf(d).getDay()]}</small></th>`).join('');
-  const rows = hs.map(h => `<tr><th class="hlabel">${esc(h.icon)} ${esc(h.name)}</th>${days.map(d => {
-    const off = d > today() || !habitActiveOn(h, d) || d < started();
-    const on = ((D.checkins[d] || {}).habit_ids || []).includes(h.id);
-    return `<td class="${d === today() ? 'is-today' : ''}"><input type="checkbox" aria-label="${esc(h.name)} on ${d}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''} onchange="gridTick('${d}','${h.id}',this.checked)"></td>`;
-  }).join('')}</tr>`).join('');
+  const T = today(), ph = innerWidth < 820, ym = viewedMonth(), [y, mo] = ym.split('-').map(Number), n = ph ? 7 : new Date(y, mo, 0).getDate();
+  const days = [...Array(n)].map((_, i) => addDays(ph ? (V.gEnd < T ? V.gEnd : T) : ym + '-01', ph ? i - 6 : i)), first = days[0], last = days[n - 1];
+  const hs = D.habits.filter(h => h.active_from <= last && (!h.active_to || h.active_to > first)), has = (d, h) => ((D.checkins[d] || {}).habit_ids || []).includes(h.id), tc = d => d === T ? 'is-today' : '';
+  const label = ph ? `${+first.slice(8)} to ${niceDate(last).slice(4)}` : new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const top = `<section class="panel"><div class="hhead"><h3>Habits${ph ? '' : ' this month'}</h3><div class="hmonth"><button type="button" class="ghost sm" ${first > started() ? '' : 'disabled'} onclick="shiftMonth(-1)" aria-label="Earlier">‹</button><b>${label}</b><button type="button" class="ghost sm" ${last < T ? '' : 'disabled'} onclick="shiftMonth(1)" aria-label="Later">›</button></div></div>`;
+  if (!hs.length) return `${top}<div class="empty"><p><b>Your month of habits shows up here</b>Each habit gets a row and every tick fills a day.</p><button type="button" class="ghost sm" onclick="openSettingsAt('habit')">+ Add a habit</button></div></section>`;
+  const head = days.map(d => `<th class="${tc(d)} ${d > T ? 'is-future' : ''}"><span>${+d.slice(8)}</span><small>${'SMTWTFS'[dateOf(d).getDay()]}</small></th>`).join('');
+  const rows = hs.map(h => `<tr><th class="hlabel" title="${esc(h.name)}">${esc(h.icon)} ${esc(h.name)}</th>${days.map(d => `<td class="${tc(d)}"><input type="checkbox" aria-label="${esc(h.name)} on ${d}" ${has(d, h) ? 'checked' : ''} ${d > T || !habitActiveOn(h, d) || d < started() ? 'disabled' : ''} onchange="gridTick('${d}','${h.id}',this.checked)"></td>`).join('')}</tr>`).join('');
   const pts = [];
   const prog = days.map(d => {
     const act = hs.filter(h => habitActiveOn(h, d));
-    if (d > today() || d < started() || !act.length) return `<td></td>`;
-    const done = act.filter(h => ((D.checkins[d] || {}).habit_ids || []).includes(h.id)).length, pct = Math.round(done / act.length * 100);
+    if (d > T || d < started() || !act.length) return `<td></td>`;
+    const pct = Math.round(act.filter(h => has(d, h)).length / act.length * 100);
     pts.push({ d, y: pct });
-    return `<td class="${pct === 100 ? 'hi' : pct === 0 ? 'lo' : 'mid'} ${d === today() ? 'is-today' : ''}">${pct}%</td>`;
+    return `<td class="${pct === 100 ? 'hi' : pct === 0 ? 'lo' : 'mid'} ${tc(d)}">${pct}%</td>`;
   }).join('');
-  return `<section class="panel"><div class="hhead"><h3>Habits this month</h3>${nav}</div>
-    <div class="hscroll"><table class="hgrid"><thead><tr><th class="hlabel">Habit</th>${head}</tr></thead><tbody>${rows}<tr class="prog"><th class="hlabel">Done</th>${prog}</tr></tbody></table></div>
-    ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: innerWidth < 820 ? 420 : 1200 })}` : ''}</section>`;
+  return `${top}<div class="hscroll"><table class="hgrid"><thead><tr><th class="hlabel">Habit</th>${head}</tr></thead><tbody>${rows}<tr class="prog"><th class="hlabel">Done</th>${prog}</tr></tbody></table></div>
+    ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
 function mainPage() {
   return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
