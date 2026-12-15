@@ -122,6 +122,12 @@ details.how{margin-top:6px}details.how summary{cursor:pointer;font-size:13px;col
 #toast b{font:900 24px/1 var(--cond);color:var(--acc2);margin-right:10px;vertical-align:-2px}
 #toast.win.on{animation:pop .5s}@keyframes pop{0%{transform:translate(-50%,-30px) scale(.8)}60%{transform:translate(-50%,0) scale(1.06)}100%{transform:translate(-50%,0) scale(1)}}
 
+.tstatus{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:4px 0 -6px;color:var(--muted);font-size:13px;text-align:center}
+.tstatus.done{color:var(--text)}.tstatus b{color:var(--acc2);font-weight:700}.tstatus .ok{color:var(--good);font-weight:900}
+.tstatus .spin{width:12px;height:12px;border-radius:50%;border:2px solid #3a4260;border-top-color:var(--acc2);animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.xpfloat{position:fixed;z-index:31;pointer-events:none;transform:translate(-50%,-100%);font:900 20px/1 var(--cond);color:var(--acc2);text-shadow:0 2px 8px rgba(0,0,0,.6);white-space:nowrap;animation:xpf .9s ease-out forwards}
+@keyframes xpf{0%{opacity:0;transform:translate(-50%,-60%) scale(.7)}25%{opacity:1;transform:translate(-50%,-110%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-220%)}}
+
 /* phone */
 @media (max-width:820px){
   header.top{position:static;gap:10px;padding:8px 12px}header .brand,.who,.xp small,.set span,.wide-only{display:none}.xp{width:auto;flex:1;min-width:0}
