@@ -1,0 +1,22 @@
+{
+ "syntax": [],
+ "e2e": {
+  "e2e-new-user.js": "pass",
+  "e2e-import-v4.js": "pass"
+ },
+ "axe": {
+  "signin": [],
+  "setup": [],
+  "today-desktop": [],
+  "today-phone": [],
+  "settings": [],
+  "empty": [],
+  "long-phone": []
+ },
+ "consoleErrors": [],
+ "bytes": 401127,
+ "readyMs_desktop": 998,
+ "readyMs_phone": 996,
+ "axeTotal": 0,
+ "axeRules": []
+}

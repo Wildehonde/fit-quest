@@ -459,8 +459,13 @@ function header() {
 function coachNote() {
   const n = D.notes.find(x => x.kind === 'morning' && x.day >= addDays(today(), -1));
   if (!n) return `<section class="panel coach"><h3>From your coach</h3><p class="muted">Your coach starts soon. Each morning a short note about your day will land here.</p></section>`;
-  return `<section class="panel coach"><h3>From your coach <small>${niceDate(n.day)}</small></h3>${n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}<div class="tag">Written by Claude from your last 7 days</div></section>`;
+  return `<section class="panel coach"><h3>From your coach <small>${niceDate(n.day)}</small></h3>${n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}<div class="tag">Written by Claude from your last 7 days</div>${coachPlanLink()}</section>`;
 }
+function coachPlanLink() { // the coach's plan sits in Weekly recap, often below the fold: point to it from the note
+  const ws = weekStart(today()), sug = !planFor(ws) && D.plans.find(p => p.status === 'suggested' && p.week_start === ws);
+  return sug ? `<button type="button" class="link" onclick="seePlan('${sug.id}')">See this week's plan from your coach</button>` : '';
+}
+window.seePlan = id => { const b = $('#use-' + id); if (!b) return; b.closest('section').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); b.focus({ preventScroll: true }); };
 const DAY3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function suggestedOn(day) { const ws = weekStart(day), p = !planFor(ws) && planFor(ws, 'suggested'); return p ? p.days[dowKey(day)] || 'Rest' : null; }
 function todayBlock() {
@@ -482,7 +487,7 @@ const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturd
 const planAdds = pl => (pl.habit_changes || []).filter(h => h.add && !D.habits.some(x => x.name === h.add && !x.active_to));
 function planActions(pl) { // accept a suggested plan: any habit it adds is opt-in, off by default
   return `${planAdds(pl).map(h => `<label class="optin"><input type="checkbox" id="ph-${pl.id}"><span>Also add a daily habit: ${esc(h.icon || '✨')} ${esc(h.add)}</span></label>`).slice(0, 1).join('')}
-    <div class="row"><button type="button" onclick="usePlan('${pl.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${pl.week_start}','${pl.id}')">Change plan</button></div>`;
+    <div class="row"><button type="button" id="use-${pl.id}" onclick="usePlan('${pl.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${pl.week_start}','${pl.id}')">Change plan</button></div>`;
 }
 function weekPace(plan) { // headline answer to "how is my week going"
   const ws = weekStart(today()), goal = weeklyGoal(), done = sessionsThisWeek(), need = goal - done;

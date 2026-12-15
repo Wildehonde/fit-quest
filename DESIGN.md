@@ -63,7 +63,7 @@ Service worker cache `fq-v5.0.0`. The old v3/v4 code (`core.js`, `howto.js`, the
 - **Schema:** grants for the Data API added to `schema.sql` (newer Supabase projects do not expose tables automatically).
 - Tested locally: `tests/coach-test.sh` runs the function in Deno against the test database (wrong key, initialize, tools/list, each tool, a bad plan).
 
-## v5.2 gauntlet polish (15 Dec 2026, on a branch, not live)
+## v5.2 gauntlet polish (15 Dec 2026, live)
 Built in a gauntlet loop: blind judges compared each change with the previous version, and test-user agents who never saw the code ran the key jobs. A change shipped only if it won the blind comparison, no test user did worse, and every check stayed green. Harness and ledger: `gauntlet/`. Service worker cache `fq-v5.2.0`.
 
 - **Today matches the coach.** With no accepted plan, Today shows the coach's suggested session ("Run · Coach suggests"). The session row has Swap, Rest day and a labelled **Done**. Swapping no longer marks the session done. Controls stay in place after tapping (the option that no longer applies is greyed out), so rows never move under a quick tap. Once nothing has changed since saving, the button becomes a quiet "✓ Saved for today".
@@ -74,6 +74,12 @@ Built in a gauntlet loop: blind judges compared each change with the previous ve
 - **Setup:** two steps. Step 1: name (optional), sessions per week (1 to 7 picker, default 4), and three suggested habits already picked. Step 2: pick one number to improve. A preset asks only "Where are you now?" and "Goal: down to/up to"; "Something else" shows the custom fields. Old-data import sits behind "Used Fit Quest before?" and opens on its own when a v4 save is found.
 - **Phone:** a one-row header that doesn't stick (avatar, streak, XP bar, gear). The habit grid shows the 7 days ending today, with week paging and names truncated (full name in a title). Modals are bottom sheets that are always in view. Desktop keeps the full month.
 - **Accessibility:** primary buttons use dark text on the same orange (6.2:1). axe WCAG 2.1 AA violations went from 55 to 0. Fonts: one variable Inter face, and the unused Barlow 600 is removed.
+
+## v5.3 instant save, plan and scores (15 Dec 2026, owner approved the three targets)
+Service worker cache `fq-v5.3.0`.
+- **Instant save:** the Save button is gone. Every tap on Done, Rest day, a habit tick, a swap, or today's cell in the habit grid shows straight away and saves in the background. Saves run one at a time in tap order, and each writes the card's latest state. A failed save puts the tick back and says so. A status line ("Tap what you did today. It saves as you go." / "Saving…" / "✓ Saved · +60 XP today") stands in for the button. XP rules are unchanged, except that check-in XP needs at least one thing recorded. A "+5 XP" float appears per habit, and the bigger toast shows for the first check-in and the session. Today patches the page in place so controls never move under a tap. A swap before Done is saved as `session_type` with status `skipped` (no XP), so it survives a reload.
+- **Coach plan:** the This week card opens with a headline ("1 of 4 sessions · 3 to go in 6 days"). It only says "on track" from an accepted plan. Suggested days show dashed in This week, and the recap holds the plan strip, "Nothing changes until you use it", Use this plan and Change plan. A habit the plan adds is an opt-in checkbox, off by default. After accepting, a "Plan in use" banner stays. "Change plan" is the one editing verb. The editor opens pre-filled with the coach's plan, with full day names and today highlighted, and its Save stays in view. The morning note links to the plan ("See this week's plan from your coach").
+- Tested, not adopted: showing the week once (moving the plan into This week, or replacing the This week preview with a pointer). Blind judges preferred seeing the suggestion in both places (3/8 and 4/8).
 
 ### Score rule change (15 Dec 2026, owner approved)
 Real data showed scores nobody could trust: Push-ups 20 to 31 scored 100 with 9 reps still to go (+55% saturates the % curve), Plank 99 with no target. New per-metric rule, smallest honest fix:
