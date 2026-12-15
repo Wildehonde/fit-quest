@@ -35,7 +35,7 @@ Coupled (one owner at a time): `styles.css` tokens and shared components, the da
 ## Gates
 - `node --check` on every script; both e2e tests pass (`tests/e2e-new-user.js`, `tests/e2e-import-v4.js`).
 - axe WCAG 2.1 AA on 7 states: no new violations (baseline: 55 nodes, rules color-contrast and select-name).
-- No console errors. Shipped bytes (HTML+CSS+JS, excluding vendor) within +15% of baseline 61.9 KB.
+- No console errors. Whole page bytes (HTML, CSS, JS including vendor/supabase.js, fonts) within +15% of baseline 399.7 KB (owner decision 15 Dec; was own files only).
 - Capture script walks every job with no failed step.
 
 ## Budget and ship target

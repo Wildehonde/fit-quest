@@ -44,3 +44,4 @@ Then by hand: the last two contrast issues (future grid days, days before start)
 **Test users (fresh, same jobs):** setup 7 → 8 commands; record today 6 → 6; accept plan + Friday swim 8 → 6; log weight + how far 13 → 8 (now answered from the screen, not from Settings); fix past day + explain score 8 → 6. All completed.
 **Gates:** e2e pass, axe 55 → 0, console errors 0, ready about 1 s, our files 61.9 → 73.4 KB (about 1% of the whole page).
 **Judge's top three now:** (1) ticks need a separate Save while the grid and Settings save instantly; (2) the week shows twice (This week and the recap plan) and the page repeats itself; (3) score oddities with real data (push-ups 100 with 9 reps to go, plank 99 with no target) and truncated grid names.
+Owner decision (15 Dec): the size budget counts the whole page. Baseline 399.7 KB, now 388.9 KB (the removed font outweighs the code growth), budget 459.6 KB: green.

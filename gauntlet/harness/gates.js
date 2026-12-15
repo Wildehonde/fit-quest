@@ -14,7 +14,7 @@ for (const t of ['e2e-new-user.js', 'e2e-import-v4.js']) {
   try { const o = execSync(`node tests/${t}`, { cwd: root, stdio: 'pipe', env: { ...process.env } }).toString(); R.e2e[t] = /errors \[\]/.test(o) ? 'pass' : 'fail: ' + o.slice(-300); }
   catch (e) { R.e2e[t] = 'fail: ' + (e.stderr || e.stdout || '').toString().slice(0, 300); }
 }
-R.bytes = ['app.js', 'import-v4.js', 'styles.css', 'index.html', 'fonts.css'].reduce((a, f) => a + fs.statSync(path.join(root, f)).size, 0);
+R.bytes = ['app.js', 'import-v4.js', 'styles.css', 'index.html', 'fonts.css', 'vendor/supabase.js', ...fs.readdirSync(path.join(root, 'fonts')).map(f => 'fonts/' + f)].reduce((a, f) => a + fs.statSync(path.join(root, f)).size, 0);
 
 const STATES = [
   ['signin', null, 'desktop', async p => { await p.goto(BASE); await p.waitForSelector('input[type=email]'); }],
