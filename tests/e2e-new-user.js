@@ -11,9 +11,9 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  await p.click('text=Body weight');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
  await p.click('button:has-text("Start")');await p.waitForSelector('text=Overall score');
  console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`));
- await p.click('button[aria-label="Trained today"]');await p.click('.item:has-text("7h+ sleep")');
+ await p.click('.item.plan button:has-text("Done")');await p.click('.item:has-text("7h+ sleep")');
  const btn=await p.textContent('button:has-text("Save today")');console.log('btn',btn);
- await p.click('button:has-text("Save today")');await p.waitForSelector('button:has-text("Update today")');
+ await p.click('button:has-text("Save today")');await p.waitForSelector('button:has-text("Saved for today")');
  console.log('checkin',sql(`select status||' '||session_type||' '||array_length(habit_ids,1)||' '||xp_granted::text from checkins where user_id='${u.id}'`),'xp',sql(`select xp from profiles where user_id='${u.id}'`));
  await p.click('.m button:has-text("Log")');await p.fill('.logrow input','91.8');await p.click('.logrow button');await p.waitForSelector('text=New best!');
  console.log('xp after pb',sql(`select xp from profiles where user_id='${u.id}'`));await p.click('text=Nice');

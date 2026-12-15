@@ -25,7 +25,7 @@ const JOBS = {
   } },
   'j2-checkin': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300); await shot('today');
-    await btn(p, /trained/i).click(); await pause(150);
+    await btn(p, /^done$/i).click(); await pause(150);
     await btn(p, /7h\+ sleep/i).click(); await btn(p, /2L water/i).click(); await pause(150); await shot('ticked');
     await btn(p, /save today|save/i).click(); await pause(600); await shot('saved');
   } },

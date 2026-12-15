@@ -1,7 +1,5 @@
-/* =====================================================================
-   Fit Quest v5: one Today page backed by Supabase.
-   Data model: supabase/schema.sql. Design and score maths: DESIGN.md.
-   ===================================================================== */
+/* Fit Quest v5: one Today page backed by Supabase.
+   Data model: supabase/schema.sql. Design and score maths: DESIGN.md. */
 
 const SUPABASE_URL = 'https://lqvsdfhahrjrzudhezmx.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_4HvCAmnUhJwnSksFYLlO_Q_oy-S1S2d'; // publishable: row-level security protects the data
@@ -205,23 +203,20 @@ function draft() {
   };
   return V.draft;
 }
-function pendingXP() {
-  const t = draft(), g = (D.checkins[today()] || {}).xp_granted || {};
-  let n = g.checkin ? 0 : XP.checkin;
-  if (t.status === 'trained' && !g.session) n += XP.session;
-  n += [...t.habits].filter(id => !(g.habits || []).includes(id)).length * XP.habit;
-  return n;
-}
-window.setStatus = s => { const t = draft(); t.status = t.status === s ? null : s; render(); };
-window.toggleHabit = id => { const t = draft(); t.habits.has(id) ? t.habits.delete(id) : t.habits.add(id); render(); };
-window.swapSession = () => openModal(`<h2>Swap today's session</h2><div class="chips big">${SESSIONS.map(s => `<button type="button" class="chip" onclick="pickSession('${s}')">${SESSION_ICON[s]} ${s}</button>`).join('')}</div>`);
-window.pickSession = s => { const t = draft(); t.session = s; t.status = 'trained'; closeModal(); render(); };
-window.saveToday = () => run(async () => {
-  const t = draft(), prev = D.checkins[today()], g = { habits: [], ...((prev && prev.xp_granted) || {}) };
+function pendingXP() { // what saving now would grant: { xp, g } with g the new xp_granted
+  const t = draft(), was = (D.checkins[today()] || {}).xp_granted || {}, g = { ...was, habits: [...(was.habits || [])] };
   let xp = 0;
   if (!g.checkin) { g.checkin = true; xp += XP.checkin; }
   if (t.status === 'trained' && !g.session) { g.session = true; xp += XP.session; }
   for (const id of t.habits) if (!g.habits.includes(id)) { g.habits.push(id); xp += XP.habit; }
+  return { xp, g };
+}
+window.setStatus = s => { const t = draft(); t.status = t.status === s ? null : s; render(); };
+window.toggleHabit = id => { const t = draft(); t.habits.has(id) ? t.habits.delete(id) : t.habits.add(id); render(); };
+window.swapSession = () => openModal(`<h2>Swap today's session</h2><div class="chips big">${SESSIONS.map(s => `<button type="button" class="chip" onclick="pickSession('${s}')">${SESSION_ICON[s]} ${s}</button>`).join('')}</div>`);
+window.pickSession = s => { const t = draft(); t.session = s; if (t.status === 'rest') t.status = null; closeModal(); render(); };
+window.saveToday = () => run(async () => {
+  const t = draft(), { xp, g } = pendingXP();
   await saveCheckin(today(), { status: t.status || 'skipped', session_type: t.status === 'trained' ? (t.session || null) : null, habit_ids: [...t.habits], xp_granted: g });
   await addXP(xp);
   V.draft = null;
@@ -355,7 +350,7 @@ window.saveProfile = ev => {
 };
 window.signOut = async () => { await sb.auth.signOut(); location.reload(); };
 const metricFields = () => `<input name="name" placeholder="Name, e.g. Body weight" required>
-  <div class="row"><input name="unit" placeholder="Unit: kg, reps, time…"><select name="better"><option value="up">Higher is better</option><option value="down">Lower is better</option></select></div>
+  <div class="row"><input name="unit" placeholder="Unit: kg, reps, time…"><select name="better" aria-label="Which way is better"><option value="up">Higher is better</option><option value="down">Lower is better</option></select></div>
   <div class="row"><input name="baseline" placeholder="Starting value" required inputmode="decimal"><input name="target" placeholder="Target (optional)" inputmode="decimal"></div>`;
 window.settings = () => {
   const hs = activeHabits(), ms = D.metrics.filter(m => m.active);
@@ -416,20 +411,19 @@ const DAY3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function suggestedOn(day) { const ws = weekStart(day), p = !planFor(ws) && planFor(ws, 'suggested'); return p ? p.days[dowKey(day)] || 'Rest' : null; }
 function todayBlock() {
   const t = draft(), acc = plannedOn(today()), sug = acc ? null : suggestedOn(today()), planned = acc || sug, saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
-  const sess = t.session || (planned && planned !== 'Rest' ? planned : null);
-  const rec = saved && saved.status === t.status && (t.status !== 'trained' || saved.session_type === (t.session || null));
-  const title = t.status === 'rest' ? 'Rest day' : t.status === 'trained' ? `${sess || 'Training'} done` : sess ? sess : planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?';
-  const sub = t.status ? (rec ? `Recorded. ${t.status === 'rest' ? 'Rest counts toward your plan.' : 'Counts toward your week.'}` : 'Tap Save today to record it') : acc ? `Planned for today · aim for ${weeklyGoal()} a week` : sug ? `Suggested by your coach · aim for ${weeklyGoal()} a week` : `No plan yet · aim for ${weeklyGoal()} a week`;
-  const icon = t.status === 'rest' ? '☾' : SESSION_ICON[sess] || '💪';
+  const pl = planned && planned !== 'Rest' ? planned : null, sess = t.session || pl, done = t.status === 'trained', rest = t.status === 'rest';
+  const rec = saved && saved.status === (t.status || 'skipped') && (!done || saved.session_type === (t.session || null));
+  const clean = g.checkin && rec && [...t.habits].sort() + '' == [...saved.habit_ids || []].sort();
+  const title = rest ? 'Rest day' : done ? `${sess || 'Training'} done` : sess || (planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?');
+  const sub = t.status ? (rec ? `Recorded. ${done ? 'Counts toward your week.' : 'Rest counts toward your plan.'}` : 'Tap Save today to record it') : t.session && t.session !== pl ? 'Swapped · tap Done once you have trained' : `${acc ? 'Planned for today' : sug ? 'Suggested by your coach' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
   const hs = activeHabits();
-  const xp = pendingXP();
+  const { xp } = pendingXP();
   return `<section class="panel"><h3>Today <small>${niceDate(today())}</small></h3>
-    <div class="item plan ${t.status ? 'set' : ''}"><div class="ic">${icon}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
-      <div class="acts"><button type="button" class="pill" onclick="swapSession()">Swap</button><button type="button" class="pill ${t.status === 'rest' ? 'on' : ''}" onclick="setStatus('rest')">Rest day</button></div>
-      <button type="button" class="tick ${t.status === 'trained' ? 'on' : ''}" onclick="setStatus('trained')" aria-label="Trained today" aria-pressed="${t.status === 'trained'}">✓</button></div>
+    <div class="item plan"><div class="ic">${rest ? '☾' : SESSION_ICON[sess] || '💪'}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
+      <div class="acts">${rest ? '' : `<button type="button" class="${done ? 'link' : 'pill'}" onclick="swapSession()">Swap</button>`}${done ? '' : `<button type="button" class="pill ${rest ? 'on' : ''}" onclick="setStatus('rest')" aria-pressed="${rest}">Rest day</button>`}${rest ? '' : `<button type="button" class="pill do ${done ? 'on' : ''}" onclick="setStatus('trained')" aria-pressed="${done}"><span class="tick ${done ? 'on' : ''}" aria-hidden="true">✓</span>Done</button>`}</div></div>
     ${hs.map(h => `<button type="button" class="item" onclick="toggleHabit('${h.id}')" aria-pressed="${t.habits.has(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${t.habits.has(h.id) ? 'on' : ''}">✓</span></button>`).join('')}
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
-    <button type="button" class="wide${hs.length || t.status ? '' : ' ghost'}" onclick="saveToday()">${g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
+    <button type="button" class="wide${clean || !(hs.length || t.status) ? ' ghost' : ''}" onclick="saveToday()">${clean ? '✓ Saved for today' : g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
 }
 function weekBlock() {
   const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws), sp = !p && planFor(ws, 'suggested');
