@@ -7,8 +7,9 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  assert.equal(p.otp.email,'test@example.com');console.log('otp ok',p.otp);
  const u=newUser('new@example.com');p=await page(b,{user:u});await p.goto(U);await p.waitForSelector("text=Let's set you up");
  await p.screenshot({path:__dirname+'/out/setup.png',fullPage:true});
- await p.fill('form input[name=name] >> nth=0','Sam');await p.click('.snav button:has-text("Next")');
- for(const h of ['7h+ sleep','No alcohol','2L water'])await p.click(`.chip:has-text("${h}")`);await p.waitForSelector('text=3 picked');await p.click('.snav button:has-text("Next")');
+ await p.fill('form input[name=name] >> nth=0','Sam');
+ for(const h of ['7h+ sleep','No alcohol','2L water'])await p.waitForSelector(`.chip:has(:checked):has-text("${h}")`);await p.waitForSelector('text=3 picked');
+ await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=2 picked');await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=3 picked');await p.click('.snav button:has-text("Next")');
  await p.click('.chip:has-text("Body weight")');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
  await p.click('button:has-text("Start")');await p.waitForSelector('text=Overall score');
  const ms=sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`);console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',ms);assert.equal(ms,'Body weight kg down 92.5 85');

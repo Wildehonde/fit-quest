@@ -18,8 +18,7 @@ const JOBS = {
   },
   'j1b-setup': { user: 'fresh', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForSelector('form'); await pause(300); await shot('setup');
-    await p.locator('input[name=name]').first().fill('Sam'); await btn(p, /^next$/i).click(); await pause(200); await shot('habits');
-    for (const h of [/7h\+ sleep/, /2L water/]) await p.locator('.chip', { hasText: h }).click(); await pause(150); await shot('habits-picked');
+    await p.locator('input[name=name]').first().fill('Sam'); await p.locator('.chip', { hasText: /2L water/ }).click(); await pause(150); await shot('habits-changed');
     await btn(p, /^next$/i).click(); await pause(200); await shot('metric');
     await p.locator('.chip', { hasText: /body weight/i }).click(); await p.locator('[name=baseline]').fill('92.5'); await pause(150); await shot('metric-filled');
     await btn(p, /^start$/i).click(); await pause(900); await shot('first-today');

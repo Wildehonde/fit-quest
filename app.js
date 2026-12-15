@@ -334,15 +334,17 @@ window.dropHabit = id => run(async () => {
   const r = await sb.from('habits').update({ active_to: today() }).eq('id', id); if (r.error) throw r.error;
   D.habits.find(h => h.id === id).active_to = today(); settings();
 });
+const addMetricRow = async (m, f) => {
+  const base = parseVal(m, f.get('baseline')), tv = String(f.get('target')).trim(), tgt = tv ? parseVal(m, tv) : null;
+  if (!Number.isFinite(base)) return;
+  const r = await sb.from('metrics').insert({ user_id: user.id, ...m, baseline: base, target: Number.isFinite(tgt) ? tgt : null }).select().single();
+  if (r.error) throw r.error; D.metrics.push(r.data);
+};
 window.addMetric = ev => {
   ev.preventDefault();
   const f = new FormData(ev.target), m = { name: String(f.get('name')).trim(), unit: String(f.get('unit')).trim(), better: f.get('better') };
-  const base = parseVal(m, f.get('baseline')), tgt = String(f.get('target')).trim() ? parseVal(m, f.get('target')) : null;
-  if (!m.name || !Number.isFinite(base)) { toast('Give it a name and a starting value'); return; }
-  run(async () => {
-    const r = await sb.from('metrics').insert({ user_id: user.id, ...m, baseline: base, target: Number.isFinite(tgt) ? tgt : null }).select().single();
-    if (r.error) throw r.error; D.metrics.push(r.data); settings();
-  });
+  if (!m.name || !Number.isFinite(parseVal(m, f.get('baseline')))) { toast('Give it a name and a starting value'); return; }
+  run(async () => { await addMetricRow(m, f); settings(); });
 };
 window.dropMetric = id => run(async () => {
   const r = await sb.from('metrics').update({ active: false }).eq('id', id); if (r.error) throw r.error;
@@ -370,8 +372,7 @@ window.settings = () => {
     <div class="panel"><h3>What you're improving</h3>${ms.map(m => `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ''}</small></span><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
       <form onsubmit="addMetric(event)">${metricFields()}<button class="wide ghost">Add</button></form><p class="muted">Times: type them like 27:45, with unit "time".</p></div>
     <div class="panel"><h3>Bring over old data</h3><p class="muted">Copy your check-ins, habits, metrics and XP from the old version of Fit Quest.</p>
-      ${v4Available() ? `<button type="button" class="wide ghost" onclick="importV4FromBrowser()">Bring over data from this browser</button>` : ''}
-      <label class="filebtn">Choose an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label></div>
+      ${v4Box()}</div>
     <p class="muted">Signed in as ${esc(user.email)}. <button type="button" class="link" onclick="signOut()">Sign out</button></p>`);
 };
 
@@ -532,56 +533,54 @@ window.sendLink = ev => {
     if (r.error) throw r.error; V.sentTo = email;
   });
 };
+const v4Box = () => `${v4Available() ? '<button type="button" class="wide ghost" onclick="importV4FromBrowser()">Bring over my data from this browser</button>' : ''}<label class="filebtn">Choose an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label>`;
 const needsSetup = () => !D.habits.length && !D.metrics.length && !Object.keys(D.checkins).length;
 let setupStep = 0;
 const pick = (n, v, body, on) => `<label class="chip check"><input type="${n == 'habit' ? 'checkbox' : 'radio'}" name="${n}" value="${v}"${on ? ' checked' : ''}>${body}</label>`;
 function setupPage() {
   setupStep = 0;
-  const step = (k, h, body) => `<div data-step${k ? ' hidden' : ''}><h${k ? 2 : 1} tabindex="-1">${h}</h${k ? 2 : 1}>${body}</div>`;
+  const step = (k, h, body) => `<div data-step${k ? ' hidden' : ''}><h1 tabindex="-1">${h}</h1>${body}</div>`;
   return `<div class="setup"><div class="brand">FIT<span>QUEST</span></div>
 <form onsubmit="finishSetup(event)" onchange="setupSync(event)">
-<p class="steps"><i></i><i></i><i></i><span>Step 1 of 3</span></p>
-${step(0, "Let's set you up", `${v4Available() ? `<section class="panel callout"><h3>Used Fit Quest before?</h3><p>Your old data is saved in this browser. Bring it over and skip setup.</p><button type="button" class="wide" onclick="importV4FromBrowser()">Bring over my data</button></section>` : ''}
-<label>What should we call you?<input name="name" autocomplete="given-name"></label>
-<fieldset><legend>Training sessions per week</legend><div class="seg">${[...'1234567'].map(n => pick('goal', n, n, n == 4)).join('')}</div></fieldset>
-<label class="filebtn">Or bring over an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label>`)}
-${step(1, 'Pick your daily habits', `<p class="muted">Pick any, or none. You can change them later.</p>
-<div class="chips">${HABIT_IDEAS.map(([n, i], k) => pick('habit', k, `${i} ${n}`)).join('')}</div><p class="muted" id="hcount">0 picked</p>`)}
-${step(2, 'One number to improve', `<p class="muted">It drives 70% of your score. Skip it if you like.</p>
+<p class="steps"><i></i><i></i><span>Step 1 of 2</span></p>
+${step(0, "Let's set you up", `<details class="how"${v4Available() ? ' open' : ''}><summary>Used Fit Quest before?</summary>${v4Box()}</details>
+<label>Your name<input name="name" autocomplete="given-name" placeholder="Optional"></label>
+<fieldset><legend>Training sessions per week<small>Days you plan to train. 4 suits most people.</small></legend><div class="seg">${[...'1234567'].map(n => pick('goal', n, n, n == 4)).join('')}</div></fieldset>
+<fieldset><legend>Daily habits<small><b id="hcount">3 picked</b>. Three is a good start, tap to change.</small></legend><div class="chips">${HABIT_IDEAS.map(([n, i], k) => pick('habit', k, `${i} ${n}`, k < 3)).join('')}</div></fieldset>`)}
+${step(1, 'Pick one number to improve', `<p class="muted">Your score is 70% progress on this number and 30% turning up.</p>
 <div class="chips">${METRIC_IDEAS.map((m, k) => pick('mpick', k, `${m.icon} ${m.name}`)).join('')}${pick('mpick', '', '✏️ Something else')}</div>
 <div id="mfields" hidden><div><label>What is it?<input name="mname"></label>
 <div class="row"><label>Unit<input name="munit" placeholder="kg, reps, time"></label><label>Better is<select name="mbetter"><option value="up">Higher</option><option value="down">Lower</option></select></label></div></div>
-<div class="row"><label>Where are you now? <b></b><input name="baseline" inputmode="decimal"></label><label>Goal (optional)<input name="target" inputmode="decimal"></label></div></div>`)}
+<div class="row"><label>Where are you now? <b></b><input name="baseline" inputmode="decimal"></label><label><span id="gl"></span><input name="target" inputmode="decimal" placeholder="Optional"></label></div></div>
+<button class="link" value="skip" formnovalidate>Skip, add one later</button>`)}
 <div class="snav"><button type="button" class="ghost" onclick="setupGo(-1)" hidden>Back</button><button>Next</button></div>
 </form></div>`;
 }
 window.setupGo = d => {
-  const f = $('.setup form'), s = setupStep = clamp(setupStep + d, 0, 2);
+  const f = $('.setup form'), s = setupStep = clamp(setupStep + d, 0, 1);
   f.querySelectorAll('[data-step]').forEach((e, i) => e.hidden = i != s);
-  f.className = 's' + s; f.querySelector('.steps span').textContent = `Step ${s + 1} of 3`; f.querySelector('.ghost').hidden = !s;
+  f.className = 's' + s; f.querySelector('.steps span').textContent = `Step ${s + 1} of 2`; f.querySelector('.ghost').hidden = !s;
   setupSync(); scrollTo(0, 0); f.querySelector(`[data-step]:not([hidden]) [tabindex]`).focus();
 };
 window.setupSync = e => {
-  const f = $('.setup form'), mf = $('#mfields'), c = f.querySelector(':checked[name=mpick]'), b = f.baseline, u = f.munit;
-  if (e && e.target == c) { const m = METRIC_IDEAS[c.value] || { name: '', unit: '', better: 'up' }; f.mname.value = m.name; u.value = m.unit; f.mbetter.value = m.better; }
+  const f = $('.setup form'), mf = $('#mfields'), c = f.querySelector(':checked[name=mpick]'), b = f.baseline, u = f.munit, go = f.querySelector('.snav :last-child'), pk = e && e.target == c;
+  if (pk) { const m = METRIC_IDEAS[c.value] || { name: '', unit: '', better: 'up' }; f.mname.value = m.name; u.value = m.unit; f.mbetter.value = m.better; }
   $('#hcount').textContent = `${f.querySelectorAll(':checked[name=habit]').length} picked`;
-  f.querySelector('.snav :last-child').textContent = setupStep < 2 ? 'Next' : c ? 'Start' : 'Skip and start';
+  go.textContent = setupStep ? 'Start' : 'Next'; go.disabled = setupStep && !c;
   mf.hidden = !(b.required = !!c); mf.firstChild.hidden = c && c.value;
-  mf.querySelector('b').textContent = u.value && `(${u.value})`; b.placeholder = u.value == 'time' ? 'e.g. 27:45' : '';
+  const un = u.value && ` (${u.value})`; mf.querySelector('b').textContent = un; $('#gl').textContent = `Goal: ${f.mbetter.value} to${un}`;
+  b.placeholder = u.value == 'time' ? 'e.g. 27:45' : '';
+  if (pk) (c.value ? b : f.mname).focus();
 };
 window.finishSetup = ev => {
   ev.preventDefault();
-  if (setupStep < 2) return setupGo(1);
-  const f = new FormData(ev.target), mname = String(f.get('mname')).trim();
+  if (!setupStep) return setupGo(1);
+  const f = new FormData(ev.target), mname = !(ev.submitter && ev.submitter.value) && String(f.get('mname')).trim();
   run(async () => {
     const patch = { display_name: String(f.get('name')).trim(), weekly_goal: clamp(+f.get('goal') || 4, 1, 7) };
-    let r = await sb.from('profiles').update(patch).eq('user_id', user.id); if (r.error) throw r.error; Object.assign(D.profile, patch);
+    const r = await sb.from('profiles').update(patch).eq('user_id', user.id); if (r.error) throw r.error; Object.assign(D.profile, patch);
     for (const k of f.getAll('habit')) { const [n, i] = HABIT_IDEAS[+k]; await insertHabit(n, i); }
-    if (f.has('mpick') && mname) {
-      const def = { name: mname, unit: String(f.get('munit')).trim(), better: f.get('mbetter') };
-      const base = parseVal(def, f.get('baseline')), tv = String(f.get('target')).trim(), tgt = tv ? parseVal(def, tv) : null;
-      if (Number.isFinite(base)) { r = await sb.from('metrics').insert({ user_id: user.id, ...def, baseline: base, target: Number.isFinite(tgt) ? tgt : null }).select().single(); if (r.error) throw r.error; D.metrics.push(r.data); }
-    }
+    if (mname) await addMetricRow({ name: mname, unit: String(f.get('munit')).trim(), better: f.get('mbetter') }, f);
     if (!D.habits.length && !D.metrics.length) await saveCheckin(today(), { status: 'skipped' }); // marks setup as done
   });
 };
