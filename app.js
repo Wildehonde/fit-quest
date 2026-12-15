@@ -67,12 +67,13 @@ let D = null;          // { profile, habits, checkins: {day: row}, metrics, entr
 const V = { month: null, draft: null, logging: null, busy: false, sentTo: null };
 
 async function loadAll() {
-  const q = t => sb.from(t).select('*');
-  const [p, h, c, m, e, pl, n] = await Promise.all([
+  const q = t => sb.from(t).select('*').retry(false); // fail fast: the error box offers a retry
+  const slow = new Promise((_, no) => setTimeout(() => no(new Error('Took too long to reach the server')), 15000));
+  const [p, h, c, m, e, pl, n] = await Promise.race([slow, Promise.all([
     q('profiles').maybeSingle(), q('habits').order('sort_order').order('created_at'), q('checkins'), q('metrics').order('created_at'),
     q('metric_entries').order('day').order('created_at'), q('plans').order('created_at', { ascending: false }),
     q('coach_notes').order('day', { ascending: false }).limit(30),
-  ]);
+  ])]);
   const err = [p, h, c, m, e, pl, n].find(r => r.error);
   if (err) throw err.error;
   let profile = p.data;
@@ -391,8 +392,8 @@ function todayBlock() {
       <div class="acts"><button type="button" class="pill" onclick="swapSession()">Swap</button><button type="button" class="pill ${t.status === 'rest' ? 'on' : ''}" onclick="setStatus('rest')">Rest day</button></div>
       <button type="button" class="tick ${t.status === 'trained' ? 'on' : ''}" onclick="setStatus('trained')" aria-label="Trained today" aria-pressed="${t.status === 'trained'}">✓</button></div>
     ${hs.map(h => `<button type="button" class="item" onclick="toggleHabit('${h.id}')" aria-pressed="${t.habits.has(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${t.habits.has(h.id) ? 'on' : ''}">✓</span></button>`).join('')}
-    ${hs.length ? '' : '<p class="muted">Add a few daily habits in Settings.</p>'}
-    <button type="button" class="wide" onclick="saveToday()">${g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
+    ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
+    <button type="button" class="wide${hs.length || t.status ? '' : ' ghost'}" onclick="saveToday()">${g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
 }
 function weekBlock() {
   const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws);
@@ -414,10 +415,12 @@ function weekBlock() {
 function scoreBlock() {
   const s = scores(), last = scores(addDays(today(), -7));
   const dv = s.overall != null && last.overall != null ? Math.round(s.overall) - Math.round(last.overall) : null;
+  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Results compares each metric with where you started: no change is 50, 10% better is 73, 20% better is 88. Consistency is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
+  if (s.overall == null) return `<section class="panel"><h3>Overall score</h3><div class="empty sempty"><div class="ring" aria-hidden="true">0–100</div><p><b>No score yet</b>Save today or log a number and your first score appears here.</p></div>${how}</section>`;
   const part = (v, label) => `<div><b>${v == null ? '–' : Math.round(v)}</b>${label}<div class="bar gbar"><i style="width:${v == null ? 0 : Math.round(v)}%"></i></div></div>`;
   return `<section class="panel"><h3>Overall score <small>${dv == null ? '' : dv === 0 ? 'same as last week' : `${dv > 0 ? '▲' : '▼'} ${Math.abs(dv)} vs last week`}</small></h3>
     <div class="score"><div class="big">${s.overall == null ? '–' : Math.round(s.overall)}</div><div class="parts">${part(s.res, 'Results · 70%')}${part(s.con, 'Consistency · 30%')}</div></div>
-    <details class="how"><summary>How the score works</summary><p class="muted">Results compares each metric with where you started: no change is 50, 10% better is 73, 20% better is 88. Consistency is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details></section>`;
+    ${how}</section>`;
 }
 function metricsBlock() {
   const ms = D.metrics.filter(m => m.active).map(m => metricState(m));
@@ -431,7 +434,7 @@ function metricsBlock() {
       <button type="button" class="pill" onclick="logMetric('${m.id}')">${open ? 'Cancel' : 'Log'}</button>
       ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><input id="log-${m.id}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value' + (m.unit ? ' in ' + esc(m.unit) : '')}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}"><button class="sm">Save</button></form>` : ''}</div>`;
   }).join('');
-  return `<section class="panel"><h3>What you're improving <small>log a new number anytime</small></h3>${rows || '<p class="muted">Add something to improve in Settings, like body weight or a 5 km time.</p>'}</section>`;
+  return `<section class="panel"><h3>What you're improving <small>log a new number anytime</small></h3>${rows || `<div class="empty"><p><b>Pick one number to improve</b>It drives 70% of your score. You set the starting value next.</p><div class="chips">${METRIC_IDEAS.slice(0, 4).map((m, k) => `<button type="button" class="chip" onclick="openSettingsAt('metric',${k})">+ ${m.icon} ${m.name}</button>`).join('')}</div></div>`}</section>`;
 }
 function recapBlock() {
   const n = D.notes.find(x => x.kind === 'recap' && x.day >= addDays(today(), -7));
@@ -448,7 +451,7 @@ function habitGrid() {
   const label = new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   const canPrev = ym > started().slice(0, 7), canNext = ym < today().slice(0, 7);
   const nav = `<div class="hmonth"><button type="button" class="ghost sm" ${canPrev ? '' : 'disabled'} onclick="shiftMonth(-1)" aria-label="Previous month">‹</button><b>${label}</b><button type="button" class="ghost sm" ${canNext ? '' : 'disabled'} onclick="shiftMonth(1)" aria-label="Next month">›</button></div>`;
-  if (!hs.length) return `<section class="panel"><div class="hhead"><h3>Habits this month</h3>${nav}</div><p class="muted">Add habits in Settings and they show up here as a month grid.</p></section>`;
+  if (!hs.length) return `<section class="panel"><div class="hhead"><h3>Habits this month</h3>${nav}</div><div class="empty"><p><b>Your month of habits shows up here</b>Each habit gets a row and every tick fills a day.</p><button type="button" class="ghost sm" onclick="openSettingsAt('habit')">+ Add a habit</button></div></section>`;
   const days = [...Array(dim)].map((_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`);
   const head = days.map(d => `<th class="${d === today() ? 'is-today' : ''} ${d > today() ? 'is-future' : ''}"><span>${+d.slice(8)}</span><small>${'SMTWTFS'[dateOf(d).getDay()]}</small></th>`).join('');
   const rows = hs.map(h => `<tr><th class="hlabel">${esc(h.icon)} ${esc(h.name)}</th>${days.map(d => {
@@ -522,10 +525,19 @@ window.finishSetup = ev => {
 };
 
 /* ---------- render + boot ---------- */
+const LOADING = document.querySelector('#app .boot') ? document.querySelector('#app').innerHTML : '<div class="boot" role="status"><p>Loading your week…</p></div>';
+window.quickHabit = (n, i) => run(async () => { await insertHabit(n, i); toast(`Added ${n}`); });
+window.openSettingsAt = (what, k) => {
+  settings();
+  const f = $(`.sheet form[onsubmit^="add${what === 'habit' ? 'Habit' : 'Metric'}"]`); if (!f) return;
+  if (k != null) { const m = METRIC_IDEAS[k]; f.name.value = m.name; f.unit.value = m.unit; f.better.value = m.better; }
+  f.scrollIntoView({ block: 'center' }); (k != null ? f.baseline : f.name).focus();
+};
+window.retryLoad = () => { $('#app').innerHTML = LOADING; refresh(); };
 function render() {
   const app = $('#app');
   if (!user) { app.innerHTML = signInPage(); return; }
-  if (!D) { app.innerHTML = '<p class="boot">Loading…</p>'; return; }
+  if (!D) { app.innerHTML = LOADING; return; }
   const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null;
   app.innerHTML = needsSetup() ? setupPage() : mainPage();
   scrollTo(0, y);
@@ -550,7 +562,7 @@ async function refresh() {
   try { await loadAll(); } catch (e) {
     console.error(e);
     const detail = [e && e.code, e && e.message].filter(Boolean).join(': ');
-    $('#app').innerHTML = `<div class="auth panel"><h2>Couldn't load your data</h2><p class="muted">Check your connection, then try again. If it keeps happening, send a screenshot of this box.</p>${detail ? `<p class="small muted"><code>${esc(detail)}</code></p>` : ''}<button type="button" onclick="location.reload()">Try again</button> <button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
+    $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
     return;
   }
   render();
