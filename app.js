@@ -290,21 +290,22 @@ window.saveMetric = (id, ev) => {
 
 /* ---------- plans and coach ---------- */
 window.usePlan = id => run(async () => {
-  const p = D.plans.find(x => x.id === id);
+  const p = D.plans.find(x => x.id === id), box = $('#ph-' + id), want = !!(box && box.checked);
   const old = D.plans.filter(x => x.week_start === p.week_start && x.status === 'accepted');
   for (const o of old) { const r = await sb.from('plans').update({ status: 'dismissed' }).eq('id', o.id); if (r.error) throw r.error; o.status = 'dismissed'; }
   const r = await sb.from('plans').update({ status: 'accepted' }).eq('id', id); if (r.error) throw r.error;
   p.status = 'accepted';
-  for (const hc of p.habit_changes || []) if (hc.add && !D.habits.some(h => h.name === hc.add && !h.active_to)) await insertHabit(hc.add, hc.icon || '✨', p.week_start);
+  const added = [];
+  if (want) for (const hc of planAdds(p)) if (!D.habits.some(h => h.name === hc.add && !h.active_to)) { await insertHabit(hc.add, hc.icon || '✨', p.week_start); added.push(hc.add); }
   V.draft = null;
   const td = p.week_start === weekStart(today()) ? p.days[dowKey(today())] || 'Rest' : null;
-  toast(`Plan set${td ? `. Today: ${td}` : ` for the week of ${niceDate(p.week_start)}`}${(p.habit_changes || []).filter(h => h.add).map(h => `. Habit added: ${h.add}`).join('')}`);
+  toast(`Plan set${td ? `. Today: ${td}` : ` for the week of ${niceDate(p.week_start)}`}${added.map(h => `. Habit added: ${h}`).join('')}`);
 });
 window.editPlan = (ws, fromId) => {
   const src = (fromId && D.plans.find(x => x.id === fromId)) || planFor(ws) || { days: {} };
   const opts = v => ['Rest', ...SESSIONS].map(s => `<option ${v === s ? 'selected' : ''}>${s}</option>`).join('');
   openModal(`<h2>Plan for the week of ${niceDate(ws)}</h2><p class="muted">Pick a session or Rest for each day. Aim for ${weeklyGoal()} sessions.</p>
-    <form onsubmit="savePlan(event,'${ws}')">${DOW.map((k, i) => `<label class="prow"><span>${niceDate(addDays(ws, i))}</span><select name="${k}">${opts(src.days[k] || (i < weeklyGoal() ? 'Gym' : 'Rest'))}</select></label>`).join('')}
+    <form onsubmit="savePlan(event,'${ws}')" class="pform">${DOW.map((k, i) => { const d = addDays(ws, i); return `<label class="prow${d === today() ? ' ptoday' : ''}"><span><b>${DAYFULL[i]}</b>${+d.slice(8)} ${niceDate(d).slice(-3)}${d === today() ? ' · today' : ''}</span><select name="${k}">${opts(src.days[k] || (i < weeklyGoal() ? 'Gym' : 'Rest'))}</select></label>`; }).join('')}
     <button class="wide">Save plan</button></form>`);
 };
 window.savePlan = (ev, ws) => {
@@ -426,22 +427,38 @@ function todayBlock() {
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
     <button type="button" class="wide${clean || !(hs.length || t.status) ? ' ghost' : ''}" onclick="saveToday()">${clean ? '✓ Saved for today' : g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
 }
+const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const planAdds = pl => (pl.habit_changes || []).filter(h => h.add && !D.habits.some(x => x.name === h.add && !x.active_to));
+function planActions(pl) { // accept a suggested plan: any habit it adds is opt-in, off by default
+  return `${planAdds(pl).map(h => `<label class="optin"><input type="checkbox" id="ph-${pl.id}"><span>Also add a daily habit: ${esc(h.icon || '✨')} ${esc(h.add)}</span></label>`).slice(0, 1).join('')}
+    <div class="row"><button type="button" onclick="usePlan('${pl.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${pl.week_start}','${pl.id}')">Change plan</button></div>`;
+}
+function weekPace(plan) { // headline answer to "how is my week going"
+  const ws = weekStart(today()), goal = weeklyGoal(), done = sessionsThisWeek(), need = goal - done;
+  const from = answered(D.checkins[today()]) ? addDays(today(), 1) : today();
+  let left = 0, planned = 0;
+  for (let i = 0; i < 7; i++) { const d = addDays(ws, i); if (d < from) continue; left++; const s = plan && plan.days[DOW[i]]; if (s && s !== 'Rest') planned++; }
+  const pace = need <= 0 ? 'goal hit' : need > left ? `behind · ${left} day${left === 1 ? '' : 's'} left` : plan ? (planned >= need ? 'on track' : `plan is ${need - planned} short`) : `${need} to go in ${left} day${left === 1 ? '' : 's'}`;
+  return `<p class="pace"><b>${done} of ${goal} sessions</b> · ${pace}</p>`;
+}
 function weekBlock() {
   const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws), sp = !p && planFor(ws, 'suggested');
   const days = DOW.map((k, i) => {
-    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] : sp ? sp.days[k] || 'Rest' : null;
+    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] || 'Rest' : sp ? sp.days[k] || 'Rest' : null;
     let cl = '', mark = '·', label = plan || '';
     if (d < today() || (d === today() && answered(r))) {
       if (c.trained) { cl = 'done'; mark = '✓'; label = (r && r.session_type) || 'Trained'; }
       else if (c.rest) { cl = 'rest'; mark = '☾'; label = 'Rest'; }
       else if (c.miss) { cl = 'miss'; mark = '✕'; label = 'Missed'; }
       else if (c.before) { cl = 'before'; mark = ''; label = ''; }
-    } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } if (sp) cl += ' sug'; }
+    } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } else if (plan) mark = SESSION_ICON[plan] || '•'; if (sp) cl += ' sug'; }
     if (d === today()) cl += ' today';
-    return `<div class="day ${cl}">${DAY3[i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
+    return `<div class="day ${cl}">${d === today() ? 'Today' : DAY3[i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
   }).join('');
-  return `<section class="panel"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3><div class="week">${days}</div>
-    ${sp ? '<p class="muted sugnote">Dashed days are your coach\'s suggestion. Use the plan in Weekly recap to keep it.</p>' : ''}<button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Edit this week\'s plan' : 'Plan this week'}</button></section>`;
+  const foot = sp ? `<div class="sugbar"><p><b>Coach suggests this week</b> The dashed days. Nothing changes until you use it.</p>${planActions(sp)}</div>`
+    : p ? `<p class="planline">✓ ${p.source === 'coach' ? 'Using your coach\'s plan' : 'Your plan'} for this week <button type="button" class="link" onclick="editPlan('${ws}')">Change plan</button></p>`
+    : `<button type="button" class="link" onclick="editPlan('${ws}')">Plan this week</button>`;
+  return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p || sp)}<div class="week">${days}</div>${foot}</section>`;
 }
 function scoreBlock() {
   const s = scores(), last = scores(addDays(today(), -7));
@@ -468,23 +485,18 @@ function metricsBlock() {
   return `<section class="panel"><h3>What you're improving <small>log a new number anytime</small></h3>${rows || `<div class="empty"><p><b>Pick one number to improve</b>It drives 70% of your score. You set the starting value next.</p><div class="chips">${METRIC_IDEAS.slice(0, 4).map((m, k) => `<button type="button" class="chip" onclick="openSettingsAt('metric',${k})">+ ${m.icon} ${m.name}</button>`).join('')}</div></div>`}</section>`;
 }
 function planWeek(pl) {
-  return `<div class="week pweek">${DOW.map((k, i) => {
-    const d = addDays(pl.week_start, i), s = pl.days[k] || 'Rest', r = D.checkins[d], done = d <= today() && r && r.status === 'trained';
-    const cl = (done ? 'done' : s === 'Rest' ? 'rest planned' : '') + (d < today() ? ' past' : '') + (d === today() ? ' today' : '');
-    const lab = done ? r.session_type || 'Trained' : s;
-    return `<div class="day ${cl}">${d === today() ? 'Today' : DAY3[i]}<b>${done ? '✓' : s === 'Rest' ? '☾' : SESSION_ICON[s] || '•'}</b><span>${esc(lab)}</span></div>`;
-  }).join('')}</div>`;
+  return `<div class="week pweek">${DOW.map((k, i) => { const s = pl.days[k] || 'Rest'; return `<div class="day${s === 'Rest' ? ' rest planned' : ''}">${DAY3[i]}<b>${s === 'Rest' ? '☾' : SESSION_ICON[s] || '•'}</b><span>${esc(s)}</span></div>`; }).join('')}</div>`;
 }
 function recapBlock() {
   const n = D.notes.find(x => x.kind === 'recap' && x.day >= addDays(today(), -7)), ws = weekStart(today());
-  const sug = D.plans.find(p => p.status === 'suggested' && p.week_start >= ws);
+  const sug = D.plans.find(p => p.status === 'suggested' && p.week_start >= ws && !(p.week_start === ws && planFor(ws)));
   const pl = sug || D.plans.find(p => p.status === 'accepted' && p.source === 'coach' && p.week_start >= ws);
   if (!n && !pl) return '';
-  const adds = pl ? (pl.habit_changes || []).filter(h => h.add) : [];
-  const planLine = pl ? `<h4 class="ph">${pl.week_start === ws ? 'Plan for this week' : 'Plan for the week of ' + niceDate(pl.week_start)}</h4>${planWeek(pl)}
-    ${adds.map(h => `<p class="muted">${sug ? 'Adds a habit' : 'Habit added'}: ${esc(h.icon || '✨')} ${esc(h.add)}</p>`).join('')}
-    ${sug ? `<div class="row"><button type="button" onclick="usePlan('${sug.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${sug.week_start}','${sug.id}')">Edit</button></div>`
-      : `<div class="inuse"><b>✓ Plan in use.</b> It now drives Today and This week. <button type="button" class="link" onclick="editPlan('${pl.week_start}')">Change it</button></div>`}` : '';
+  const see = '<a href="#week">This week</a>';
+  const planLine = !pl ? '' : pl.week_start === ws
+    ? `<p class="ptr">${sug ? `Your coach's plan for this week is in ${see}, ready to use or change.` : `✓ You're using this plan. It's in ${see}.`}</p>`
+    : `<h4 class="ph">Plan for the week of ${niceDate(pl.week_start)}</h4>${planWeek(pl)}${sug ? planActions(sug)
+      : `<p class="ptr">✓ Plan set for that week. <button type="button" class="link" onclick="editPlan('${pl.week_start}')">Change plan</button></p>`}`;
   return `<section class="panel recap"><h3>Weekly recap <small>${n ? niceDate(n.day) + ' · by your coach' : ''}</small></h3>${n ? n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('') : ''}${planLine}</section>`;
 }
 function habitGrid() {

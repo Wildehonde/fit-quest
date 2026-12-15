@@ -43,7 +43,7 @@ const JOBS = {
   } },
   'j5-plan': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300);
-    await btn(p, /plan this week|edit this week|plan/i).click(); await pause(300); await shot('plan-open');
+    await btn(p, /plan this week|change plan/i).click(); await pause(300); await shot('plan-open');
   } },
   'j6-recap': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300);
