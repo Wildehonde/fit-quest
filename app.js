@@ -247,17 +247,48 @@ const clamp2 = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
 
 /* ---------- metrics ---------- */
 window.logMetric = id => { V.logging = V.logging === id ? null : id; render(); const i = $('#log-' + id); if (i) i.focus(); };
+// Change in the metric's own units and direction: arrow for rows, words for messages, good/bad class.
+function metricDelta(m, from, to) {
+  const d = +to - +from, good = better(m, +to, +from);
+  if (!good && !better(m, +from, +to)) return { arrow: 'no change', word: 'no change', cl: '' };
+  const amt = isTime(m) ? fmtTime(Math.abs(d)) : fmtVal(m, Math.abs(d));
+  const dir = isTime(m) ? (d < 0 ? 'faster' : 'slower') : '';
+  return { arrow: dir ? `${amt} ${dir}` : `${d < 0 ? '↓' : '↑'} ${amt}`, word: dir ? `${amt} ${dir}` : `${d < 0 ? 'down' : 'up'} ${amt}`, cl: good ? 'up' : 'dn' };
+}
+function toGo(m, v) {
+  if (m.target == null) return null;
+  const t = +m.target;
+  if (m.better === 'down' ? +v <= t : +v >= t) return `Target ${fmtVal(m, t)} met`;
+  return `${isTime(m) ? fmtTime(Math.abs(t - v)) : fmtVal(m, Math.abs(t - v))} to go to ${fmtVal(m, t)}`;
+}
+const unitWord = m => isTime(m) ? 'time' : m.unit || '';
+function spark(m) {
+  const vs = [+m.baseline, ...D.entries.filter(e => e.metric_id === m.id).map(e => +e.value)].slice(-12);
+  if (vs.length < 2) return '';
+  const lo = Math.min(...vs), hi = Math.max(...vs), W = 56, H = 20, n = vs.length - 1;
+  const xy = vs.map((v, i) => [i * (W - 4) / n + 2, hi === lo ? H / 2 : 3 + (hi - v) / (hi - lo) * (H - 6)].map(k => k.toFixed(1)));
+  const [lx, ly] = xy[n];
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><polyline points="${xy.join(' ')}"/><circle cx="${lx}" cy="${ly}" r="2.2"/></svg>`;
+}
+window.previewMetric = id => {
+  const m = metricState(D.metrics.find(x => x.id === id)), raw = $('#log-' + id).value, v = parseVal(m, raw), out = $('#prev-' + id);
+  if (!out) return;
+  if (!raw.trim() || !Number.isFinite(v)) { out.innerHTML = `For today, ${niceDate(today())} · now ${fmtVal(m, m.current)}`; return; }
+  const d = metricDelta(m, m.current, v), g = toGo(m, v);
+  out.innerHTML = `<span class="${d.cl}">${d.arrow}</span> on ${fmtVal(m, m.current)}${better(m, v, m.best) ? ' · new best' : ''}${g ? ' · ' + g : ''}`;
+};
 window.saveMetric = (id, ev) => {
   if (ev) ev.preventDefault();
   const m = D.metrics.find(x => x.id === id), raw = $('#log-' + id).value, v = parseVal(m, raw);
   if (!Number.isFinite(v) || v < 0) { toast(isTime(m) ? 'Type a time like 27:45' : 'Type a number'); return; }
   run(async () => {
-    const prevBest = metricState(m).best;
+    const was = metricState(m), prevBest = was.best;
     const r = await sb.from('metric_entries').insert({ user_id: user.id, metric_id: id, day: today(), value: v }).select().single();
     if (r.error) throw r.error;
     D.entries.push(r.data); V.logging = null;
-    if (better(m, v, prevBest)) { await addXP(XP.pb); celebrate('New best!', `${esc(m.name)}: ${fmtVal(m, v)} · +${XP.pb} XP`); }
-    else toast(`${m.name} updated`);
+    const g = toGo(m, v);
+    if (better(m, v, prevBest)) { await addXP(XP.pb); celebrate('New best!', `${esc(m.name)}: ${fmtVal(m, v)}, ${metricDelta(m, prevBest, v).word} on your previous best of ${fmtVal(m, prevBest)}.${g ? `<br>${g}.` : ''}<br>+${XP.pb} XP`); }
+    else toast(`${m.name} logged: ${fmtVal(m, v)}, ${metricDelta(m, was.current, v).word}${g ? ' · ' + g : ''}`);
   });
 };
 
@@ -427,14 +458,14 @@ function scoreBlock() {
 function metricsBlock() {
   const ms = D.metrics.filter(m => m.active).map(m => metricState(m));
   const rows = ms.map(m => {
-    const tp = m.scored ? targetPct(m) : null, pct = Math.round(ratio(m) * 100);
-    const open = V.logging === m.id;
-    return `<div class="m"><div><b>${esc(m.name)}</b><small>${m.scored ? `${pct > 0 ? '+' : ''}${pct}% from start` : `Started at ${fmtVal(m, m.baseline)}`}</small></div>
-      <div><b>${fmtVal(m, m.scored ? m.current : m.baseline)}</b><small>${m.scored ? 'now' : 'start'} · best ${fmtVal(m, m.best)}</small></div>
-      <div class="hb">${tp == null ? `<small>${m.target == null ? 'No target' : 'Log a value to see progress'}</small>` : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div><small>${tp >= 1 ? 'Target met' : `${Math.round(tp * 100)}% to ${fmtVal(m, m.target)}`}</small>`}</div>
-      <div class="s">${m.scored ? Math.round(metricScore(m)) : '–'}</div>
-      <button type="button" class="pill" onclick="logMetric('${m.id}')">${open ? 'Cancel' : 'Log'}</button>
-      ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><input id="log-${m.id}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value' + (m.unit ? ' in ' + esc(m.unit) : '')}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}"><button class="sm">Save</button></form>` : ''}</div>`;
+    const tp = m.scored ? targetPct(m) : null, open = V.logging === m.id, d = metricDelta(m, m.baseline, m.current);
+    const aim = m.better === 'down' ? 'lower is better' : 'higher is better', u = unitWord(m), g = toGo(m, m.current);
+    return `<div class="m"><div><b>${esc(m.name)}</b><small${m.scored ? ` class="${d.cl}"` : ''}>${m.scored ? `${d.arrow} since start` : `Started at ${fmtVal(m, m.baseline)}`}</small></div>
+      <div><b>${fmtVal(m, m.scored ? m.current : m.baseline)}</b><small>${!m.scored ? aim : better(m, m.best, m.current) ? `best ${fmtVal(m, m.best)}` : 'best so far'}</small></div>
+      <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small>No target · ${aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g}</small>`}</div></div>
+      <div class="s" title="Score out of 100. 50 means no change from where you started; 10% better is 73.">${m.scored ? Math.round(metricScore(m)) : '–'}<small>score</small></div>
+      <button type="button" class="pill"${open ? '' : ` title="Log a new ${esc(m.name.toLowerCase())}"`} onclick="logMetric('${m.id}')">${open ? 'Cancel' : `Log${u ? ' ' + esc(u) : ''}`}</button>
+      ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><label class="lin"><input id="log-${m.id}" aria-label="New ${esc(m.name.toLowerCase())}${u && !isTime(m) ? ' in ' + esc(u) : ''}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value'}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}" autocomplete="off" oninput="previewMetric('${m.id}')">${u && !isTime(m) ? `<span>${esc(u)}</span>` : ''}</label><button class="sm">Save</button><small class="prev" id="prev-${m.id}" aria-live="polite">For today, ${niceDate(today())} · now ${fmtVal(m, m.current)}</small></form>` : ''}</div>`;
   }).join('');
   return `<section class="panel"><h3>What you're improving <small>log a new number anytime</small></h3>${rows || '<p class="muted">Add something to improve in Settings, like body weight or a 5 km time.</p>'}</section>`;
 }
