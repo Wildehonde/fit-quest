@@ -1,6 +1,6 @@
 // v4 user: import from this browser, then main page renders with history
 const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib');const fs=require('fs');
-(async()=>{const b=await chromium.launch();const U='http://localhost:8787/?nosw';const v4=fs.readFileSync(__dirname+'/v4-fixture.json','utf8');
+(async()=>{const b=await chromium.launch();const U=process.env.FQ_URL||'http://localhost:8787/?nosw';const v4=fs.readFileSync(__dirname+'/v4-fixture.json','utf8');
  const u=newUser('v4@example.com');const vp=process.argv[2]==='phone'?{width:390,height:844}:{width:1440,height:900};
  const p=await page(b,{user:u,viewport:vp});
  await p.addInitScript(s=>{if(!localStorage.getItem('fitquest-v2'))localStorage.setItem('fitquest-v2',s)},v4);
