@@ -540,32 +540,53 @@ window.sendLink = ev => {
   });
 };
 const needsSetup = () => !D.habits.length && !D.metrics.length && !Object.keys(D.checkins).length;
+let setupStep = 0;
+const pick = (n, v, body, on) => `<label class="chip check"><input type="${n == 'habit' ? 'checkbox' : 'radio'}" name="${n}" value="${v}"${on ? ' checked' : ''}>${body}</label>`;
 function setupPage() {
-  return `<div class="setup"><div class="brand">FIT<span>QUEST</span></div><h1>Let's set you up</h1>
-    ${v4Available() ? `<section class="panel callout"><h3>Used Fit Quest before?</h3><p>Your old data is saved in this browser. Bring it over and skip setup.</p><button type="button" class="wide" onclick="importV4FromBrowser()">Bring over my data</button></section>` : ''}
-    <form class="panel" onsubmit="finishSetup(event)">
-      <label>What should we call you?<input name="name" placeholder="Athlete"></label>
-      <label>Training sessions per week<input name="goal" type="number" min="1" max="7" value="4"></label>
-      <h3>Pick 3 daily habits</h3><div class="chips">${HABIT_IDEAS.map(([n, i], k) => `<label class="chip check"><input type="checkbox" name="habit" value="${k}" ${k < 3 ? 'checked' : ''}> ${i} ${n}</label>`).join('')}</div>
-      <h3>Something to improve <small>optional</small></h3>
-      <div class="chips">${METRIC_IDEAS.map((m, k) => `<button type="button" class="chip" onclick="fillMetric(${k})">${m.icon} ${m.name}</button>`).join('')}</div>
-      <div id="mfields">${metricFields().replace(/ required/g, '')}</div>
-      <button class="wide">Start</button>
-      <label class="filebtn">Or bring over an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label>
-    </form></div>`;
+  setupStep = 0;
+  const step = (k, h, body) => `<div data-step${k ? ' hidden' : ''}><h${k ? 2 : 1} tabindex="-1">${h}</h${k ? 2 : 1}>${body}</div>`;
+  return `<div class="setup"><div class="brand">FIT<span>QUEST</span></div>
+<form onsubmit="finishSetup(event)" onchange="setupSync(event)">
+<p class="steps"><i></i><i></i><i></i><span>Step 1 of 3</span></p>
+${step(0, "Let's set you up", `${v4Available() ? `<section class="panel callout"><h3>Used Fit Quest before?</h3><p>Your old data is saved in this browser. Bring it over and skip setup.</p><button type="button" class="wide" onclick="importV4FromBrowser()">Bring over my data</button></section>` : ''}
+<label>What should we call you?<input name="name" autocomplete="given-name"></label>
+<fieldset><legend>Training sessions per week</legend><div class="seg">${[...'1234567'].map(n => pick('goal', n, n, n == 4)).join('')}</div></fieldset>
+<label class="filebtn">Or bring over an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label>`)}
+${step(1, 'Pick your daily habits', `<p class="muted">Pick any, or none. You can change them later.</p>
+<div class="chips">${HABIT_IDEAS.map(([n, i], k) => pick('habit', k, `${i} ${n}`)).join('')}</div><p class="muted" id="hcount">0 picked</p>`)}
+${step(2, 'One number to improve', `<p class="muted">It drives 70% of your score. Skip it if you like.</p>
+<div class="chips">${METRIC_IDEAS.map((m, k) => pick('mpick', k, `${m.icon} ${m.name}`)).join('')}${pick('mpick', '', '✏️ Something else')}</div>
+<div id="mfields" hidden><div><label>What is it?<input name="mname"></label>
+<div class="row"><label>Unit<input name="munit" placeholder="kg, reps, time"></label><label>Better is<select name="mbetter"><option value="up">Higher</option><option value="down">Lower</option></select></label></div></div>
+<div class="row"><label>Where are you now? <b></b><input name="baseline" inputmode="decimal"></label><label>Goal (optional)<input name="target" inputmode="decimal"></label></div></div>`)}
+<div class="snav"><button type="button" class="ghost" onclick="setupGo(-1)" hidden>Back</button><button>Next</button></div>
+</form></div>`;
 }
-window.fillMetric = k => { const m = METRIC_IDEAS[k], f = $('#mfields'); f.querySelector('[name=name]').value = m.name; f.querySelector('[name=unit]').value = m.unit; f.querySelector('[name=better]').value = m.better; f.querySelector('[name=baseline]').focus(); };
+window.setupGo = d => {
+  const f = $('.setup form'), s = setupStep = clamp(setupStep + d, 0, 2);
+  f.querySelectorAll('[data-step]').forEach((e, i) => e.hidden = i != s);
+  f.className = 's' + s; f.querySelector('.steps span').textContent = `Step ${s + 1} of 3`; f.querySelector('.ghost').hidden = !s;
+  setupSync(); scrollTo(0, 0); f.querySelector(`[data-step]:not([hidden]) [tabindex]`).focus();
+};
+window.setupSync = e => {
+  const f = $('.setup form'), mf = $('#mfields'), c = f.querySelector(':checked[name=mpick]'), b = f.baseline, u = f.munit;
+  if (e && e.target == c) { const m = METRIC_IDEAS[c.value] || { name: '', unit: '', better: 'up' }; f.mname.value = m.name; u.value = m.unit; f.mbetter.value = m.better; }
+  $('#hcount').textContent = `${f.querySelectorAll(':checked[name=habit]').length} picked`;
+  f.querySelector('.snav :last-child').textContent = setupStep < 2 ? 'Next' : c ? 'Start' : 'Skip and start';
+  mf.hidden = !(b.required = !!c); mf.firstChild.hidden = c && c.value;
+  mf.querySelector('b').textContent = u.value && `(${u.value})`; b.placeholder = u.value == 'time' ? 'e.g. 27:45' : '';
+};
 window.finishSetup = ev => {
   ev.preventDefault();
-  const f = new FormData(ev.target);
+  if (setupStep < 2) return setupGo(1);
+  const f = new FormData(ev.target), mname = String(f.get('mname')).trim();
   run(async () => {
     const patch = { display_name: String(f.get('name')).trim(), weekly_goal: clamp(+f.get('goal') || 4, 1, 7) };
     let r = await sb.from('profiles').update(patch).eq('user_id', user.id); if (r.error) throw r.error; Object.assign(D.profile, patch);
     for (const k of f.getAll('habit')) { const [n, i] = HABIT_IDEAS[+k]; await insertHabit(n, i); }
-    const mf = $('#mfields'), mname = mf.querySelector('[name=name]').value.trim();
-    if (mname) {
-      const def = { name: mname, unit: mf.querySelector('[name=unit]').value.trim(), better: mf.querySelector('[name=better]').value };
-      const base = parseVal(def, mf.querySelector('[name=baseline]').value), tv = mf.querySelector('[name=target]').value.trim(), tgt = tv ? parseVal(def, tv) : null;
+    if (f.has('mpick') && mname) {
+      const def = { name: mname, unit: String(f.get('munit')).trim(), better: f.get('mbetter') };
+      const base = parseVal(def, f.get('baseline')), tv = String(f.get('target')).trim(), tgt = tv ? parseVal(def, tv) : null;
       if (Number.isFinite(base)) { r = await sb.from('metrics').insert({ user_id: user.id, ...def, baseline: base, target: Number.isFinite(tgt) ? tgt : null }).select().single(); if (r.error) throw r.error; D.metrics.push(r.data); }
     }
     if (!D.habits.length && !D.metrics.length) await saveCheckin(today(), { status: 'skipped' }); // marks setup as done
