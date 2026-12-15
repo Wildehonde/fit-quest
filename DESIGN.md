@@ -75,6 +75,14 @@ Built in a gauntlet loop: blind judges compared each change with the previous ve
 - **Phone:** a one-row header that doesn't stick (avatar, streak, XP bar, gear). The habit grid shows the 7 days ending today, with week paging and names truncated (full name in a title). Modals are bottom sheets that are always in view. Desktop keeps the full month.
 - **Accessibility:** primary buttons use dark text on the same orange (6.2:1). axe WCAG 2.1 AA violations went from 55 to 0. Fonts: one variable Inter face, and the unused Barlow 600 is removed.
 
+### Score rule change (15 Dec 2026, owner approved)
+Real data showed scores nobody could trust: Push-ups 20 to 31 scored 100 with 9 reps still to go (+55% saturates the % curve), Plank 99 with no target. New per-metric rule, smallest honest fix:
+- **With a target:** score = 50 + 40 × progress toward the target (0% of the way = 50, halfway = 70, target met = 90), then +20 per extra 100% of the gap, so 100 only at 150% of the way. Going backwards drops 40 per gap, floored at 0.
+- **Without a target:** the % change curve as before (0% = 50, +10% = 73, +20% = 88), capped at 90. Only a met target can score above 90.
+- Unlogged metrics still don't count; the row shows "–" and "log to score". Results is still the mean, Overall still 70/30.
+- Effect on the seeded users: returning 73 to 69 (Results 73 to 69), long 75 to 72 (Results 77 to 73). Consistency unchanged.
+- The Overall card now says what moved it this week (the part that moved most, with last week's sessions and habit rate, or the metric that changed most) and one next step. A points effect is shown only when computed by re-scoring with that change ("+1 consistency"); otherwise it points at an unlogged or stale (7+ days) metric with no claimed effect.
+
 ## Earlier versions (summary)
 - **v1 to v2 (Oct 2026)**: phone-first game with XP, levels, streaks, a bobblehead avatar, an athlete card, earn-your-habits slots, progress photos and Iron 75 challenge tiers.
 - **v3 (Oct to Nov 2026)**: goals-based tracking across six sports with 14-day baselines, a goal cap, bar charts, how-to animations, Hyrox race logging, offline PWA, avatar daily energy, and opt-in PostHog analytics.
@@ -128,7 +136,7 @@ score = 100 / (1 + e^(−r / 0.10))
 
 The curve is centred on 50 so "no change yet" is neutral, and it flattens so one huge jump cannot leave the 0–100 range. **Results** is the unweighted average of those scores. A metric counts only after you log a value (a baseline alone does not). Adding a metric therefore does not pull the average until you update it.
 
-A target is a **progress bar only** (`how far from baseline toward the target`, which may pass 100%). It does not change the score, so a soft target cannot inflate Results and a hard one cannot punish them.
+A target is a **progress bar only** (`how far from baseline toward the target`, which may pass 100%). It does not change the score, so a soft target cannot inflate Results and a hard one cannot punish them. *(Superseded 15 Dec 2026: see "Score rule change" above.)*
 
 ### Consistency, streak, overall
 You set sessions per week (1–7). The other days that week are **planned rest**.
