@@ -8,9 +8,11 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  const u=newUser('new@example.com');p=await page(b,{user:u});await p.goto(U);await p.waitForSelector("text=Let's set you up");
  await p.screenshot({path:__dirname+'/out/setup.png',fullPage:true});
  await p.fill('form input[name=name] >> nth=0','Sam');
- await p.click('text=Body weight');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
+ for(const h of ['7h+ sleep','No alcohol','2L water'])await p.waitForSelector(`.chip:has(:checked):has-text("${h}")`);await p.waitForSelector('text=3 picked');
+ await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=2 picked');await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=3 picked');await p.click('.snav button:has-text("Next")');
+ await p.click('.chip:has-text("Body weight")');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
  await p.click('button:has-text("Start")');await p.waitForSelector('text=Overall score');
- console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`));
+ const ms=sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`);console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',ms);assert.equal(ms,'Body weight kg down 92.5 85');
  await p.click('.item.plan button:has-text("Done")');await p.click('.item:has-text("7h+ sleep")');
  const btn=await p.textContent('button:has-text("Save today")');console.log('btn',btn);
  await p.click('button:has-text("Save today")');await p.waitForSelector('button:has-text("Saved for today")');
