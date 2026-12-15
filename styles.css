@@ -144,11 +144,11 @@ details.how{margin-top:6px}details.how p{margin:6px 0}details.how summary{cursor
   .hgrid .hlabel{min-width:0;width:118px;max-width:118px;font-size:12px}.hgrid .hlabel span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.day.rest.planned.sug,.pweek .day.rest.planned{opacity:1}.day.sug{background:none;border:1px dashed #3a4262}.day.sug span{font-style:italic}
+.pweek .day.rest.planned{opacity:1}
 .recap .ph{margin:14px 0 8px;font:800 14px var(--cond);text-transform:uppercase;letter-spacing:1px}
 .pweek{gap:6px;margin-bottom:10px}.pweek .day b{font-size:20px}.pweek .day.past{background:none}
 .pace{margin:-4px 0 10px;color:var(--muted)}.pace b{font:800 20px var(--cond);color:var(--text);letter-spacing:.5px}
-.sugbar{margin-top:12px;border:1px dashed #3a4262;border-radius:12px;padding:12px}.sugbar p{margin:0 0 6px;color:var(--muted);font-size:14px}.sugbar p b{color:var(--acc2);margin-right:6px}.sugbar .row{margin-bottom:0}
+.sugline{margin:12px 0 0;color:var(--muted);font-size:14px}.recap .row{margin-bottom:0}
 .optin{display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--text);font-size:14px;cursor:pointer}.optin input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--acc)}
 .planline{margin:10px 0 0;font-size:14px;color:var(--good)}.planline .link{margin-left:8px}
-.ptr{margin:12px 0 0;color:var(--muted);font-size:14px}.ptr a{color:var(--acc2)}
+.ptr{margin:0 0 4px;color:var(--muted);font-size:14px}
