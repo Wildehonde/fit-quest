@@ -33,7 +33,7 @@ const weekStart = s => { const d = dateOf(s); return addDays(s, -((d.getDay() + 
 const dowKey = s => DOW[(dateOf(s).getDay() + 6) % 7];
 const niceDate = s => dateOf(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3200); }
+function toast(msg, xp) { const t = $('#toast'); t.innerHTML = (xp ? `<b>+${xp} XP</b>` : '') + esc(msg); t.classList.toggle('win', !!xp); t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3200); }
 function fmtTime(sec) { sec = Math.round(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`; }
 function parseTime(s) {
   s = String(s).trim(); if (!s) return NaN;
@@ -195,7 +195,7 @@ async function run(fn) {
 /* ---------- Today draft ---------- */
 function draft() {
   if (V.draft && V.draft.day === today()) return V.draft;
-  const r = D.checkins[today()], planned = plannedOn(today());
+  const r = D.checkins[today()], planned = plannedOn(today()) || suggestedOn(today());
   V.draft = {
     day: today(),
     status: answered(r) ? r.status : null,
@@ -224,7 +224,7 @@ window.saveToday = () => run(async () => {
   await saveCheckin(today(), { status: t.status || 'skipped', session_type: t.status === 'trained' ? (t.session || null) : null, habit_ids: [...t.habits], xp_granted: g });
   await addXP(xp);
   V.draft = null;
-  toast(xp ? `Saved · +${xp} XP` : 'Saved');
+  toast(t.status === 'trained' ? `${t.session || 'Training'} recorded` : t.status === 'rest' ? 'Rest day recorded' : 'Check-in saved', xp);
 });
 
 /* ---------- habit grid ---------- */
@@ -269,7 +269,9 @@ window.usePlan = id => run(async () => {
   const r = await sb.from('plans').update({ status: 'accepted' }).eq('id', id); if (r.error) throw r.error;
   p.status = 'accepted';
   for (const hc of p.habit_changes || []) if (hc.add && !D.habits.some(h => h.name === hc.add && !h.active_to)) await insertHabit(hc.add, hc.icon || '✨', p.week_start);
-  V.draft = null; toast('Plan saved');
+  V.draft = null;
+  const td = p.week_start === weekStart(today()) ? p.days[dowKey(today())] || 'Rest' : null;
+  toast(`Plan set${td ? `. Today: ${td}` : ` for the week of ${niceDate(p.week_start)}`}${(p.habit_changes || []).filter(h => h.add).map(h => `. Habit added: ${h.add}`).join('')}`);
 });
 window.editPlan = (ws, fromId) => {
   const src = (fromId && D.plans.find(x => x.id === fromId)) || planFor(ws) || { days: {} };
@@ -378,11 +380,14 @@ function coachNote() {
   if (!n) return `<section class="panel coach"><h3>From your coach</h3><p class="muted">Your coach starts soon. Each morning a short note about your day will land here.</p></section>`;
   return `<section class="panel coach"><h3>From your coach <small>${niceDate(n.day)}</small></h3>${n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}<div class="tag">Written by Claude from your last 7 days</div></section>`;
 }
+const DAY3 = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function suggestedOn(day) { const ws = weekStart(day), p = !planFor(ws) && planFor(ws, 'suggested'); return p ? p.days[dowKey(day)] || 'Rest' : null; }
 function todayBlock() {
-  const t = draft(), planned = plannedOn(today()), saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
+  const t = draft(), acc = plannedOn(today()), sug = acc ? null : suggestedOn(today()), planned = acc || sug, saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
   const sess = t.session || (planned && planned !== 'Rest' ? planned : null);
-  const title = t.status === 'rest' ? 'Rest day' : sess ? `${sess}` : planned === 'Rest' ? 'Planned rest day' : 'Train today?';
-  const sub = t.status === 'trained' ? 'Done. Counts toward your week.' : t.status === 'rest' ? 'Rest counts toward your plan.' : planned ? `Planned for today · aim for ${weeklyGoal()} a week` : `No plan yet · aim for ${weeklyGoal()} a week`;
+  const rec = saved && saved.status === t.status && (t.status !== 'trained' || saved.session_type === (t.session || null));
+  const title = t.status === 'rest' ? 'Rest day' : t.status === 'trained' ? `${sess || 'Training'} done` : sess ? sess : planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?';
+  const sub = t.status ? (rec ? `Recorded. ${t.status === 'rest' ? 'Rest counts toward your plan.' : 'Counts toward your week.'}` : 'Tap Save today to record it') : acc ? `Planned for today · aim for ${weeklyGoal()} a week` : sug ? `Suggested by your coach · aim for ${weeklyGoal()} a week` : `No plan yet · aim for ${weeklyGoal()} a week`;
   const icon = t.status === 'rest' ? '☾' : SESSION_ICON[sess] || '💪';
   const hs = activeHabits();
   const xp = pendingXP();
@@ -395,21 +400,21 @@ function todayBlock() {
     <button type="button" class="wide" onclick="saveToday()">${g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
 }
 function weekBlock() {
-  const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws);
+  const ws = weekStart(today()), cls = classify(ws, today()), p = planFor(ws), sp = !p && planFor(ws, 'suggested');
   const days = DOW.map((k, i) => {
-    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] : null;
+    const d = addDays(ws, i), c = cls[d] || {}, r = D.checkins[d], plan = p ? p.days[k] : sp ? sp.days[k] || 'Rest' : null;
     let cl = '', mark = '·', label = plan || '';
     if (d < today() || (d === today() && answered(r))) {
       if (c.trained) { cl = 'done'; mark = '✓'; label = (r && r.session_type) || 'Trained'; }
       else if (c.rest) { cl = 'rest'; mark = '☾'; label = 'Rest'; }
       else if (c.miss) { cl = 'miss'; mark = '✕'; label = 'Missed'; }
       else if (c.before) { cl = 'before'; mark = ''; label = ''; }
-    } else if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; }
+    } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } if (sp) cl += ' sug'; }
     if (d === today()) cl += ' today';
-    return `<div class="day ${cl}">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
+    return `<div class="day ${cl}">${DAY3[i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
   }).join('');
   return `<section class="panel"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3><div class="week">${days}</div>
-    <button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Edit this week\'s plan' : 'Plan this week'}</button></section>`;
+    ${sp ? '<p class="muted sugnote">Dashed days are your coach\'s suggestion. Use the plan in Weekly recap to keep it.</p>' : ''}<button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Edit this week\'s plan' : 'Plan this week'}</button></section>`;
 }
 function scoreBlock() {
   const s = scores(), last = scores(addDays(today(), -7));
@@ -433,12 +438,24 @@ function metricsBlock() {
   }).join('');
   return `<section class="panel"><h3>What you're improving <small>log a new number anytime</small></h3>${rows || '<p class="muted">Add something to improve in Settings, like body weight or a 5 km time.</p>'}</section>`;
 }
+function planWeek(pl) {
+  return `<div class="week pweek">${DOW.map((k, i) => {
+    const d = addDays(pl.week_start, i), s = pl.days[k] || 'Rest', r = D.checkins[d], done = d <= today() && r && r.status === 'trained';
+    const cl = (done ? 'done' : s === 'Rest' ? 'rest planned' : '') + (d < today() ? ' past' : '') + (d === today() ? ' today' : '');
+    const lab = done ? r.session_type || 'Trained' : s;
+    return `<div class="day ${cl}">${d === today() ? 'Today' : DAY3[i]}<b>${done ? '✓' : s === 'Rest' ? '☾' : SESSION_ICON[s] || '•'}</b><span>${esc(lab)}</span></div>`;
+  }).join('')}</div>`;
+}
 function recapBlock() {
-  const n = D.notes.find(x => x.kind === 'recap' && x.day >= addDays(today(), -7));
-  const sug = D.plans.find(p => p.status === 'suggested' && p.week_start >= weekStart(today()));
-  if (!n && !sug) return '';
-  const planLine = sug ? `<p><b>Plan for the week of ${niceDate(sug.week_start)}:</b> ${DOW.map(k => esc(sug.days[k] || 'Rest')).join(' · ')}${(sug.habit_changes || []).map(h => h.add ? ` · add "${esc(h.add)}"` : '').join('')}</p>
-    <div class="row"><button type="button" onclick="usePlan('${sug.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${sug.week_start}','${sug.id}')">Edit</button></div>` : '';
+  const n = D.notes.find(x => x.kind === 'recap' && x.day >= addDays(today(), -7)), ws = weekStart(today());
+  const sug = D.plans.find(p => p.status === 'suggested' && p.week_start >= ws);
+  const pl = sug || D.plans.find(p => p.status === 'accepted' && p.source === 'coach' && p.week_start >= ws);
+  if (!n && !pl) return '';
+  const adds = pl ? (pl.habit_changes || []).filter(h => h.add) : [];
+  const planLine = pl ? `<h4 class="ph">${pl.week_start === ws ? 'Plan for this week' : 'Plan for the week of ' + niceDate(pl.week_start)}</h4>${planWeek(pl)}
+    ${adds.map(h => `<p class="muted">${sug ? 'Adds a habit' : 'Habit added'}: ${esc(h.icon || '✨')} ${esc(h.add)}</p>`).join('')}
+    ${sug ? `<div class="row"><button type="button" onclick="usePlan('${sug.id}')">Use this plan</button><button type="button" class="ghost" onclick="editPlan('${sug.week_start}','${sug.id}')">Edit</button></div>`
+      : `<div class="inuse"><b>✓ Plan in use.</b> It now drives Today and This week. <button type="button" class="link" onclick="editPlan('${pl.week_start}')">Change it</button></div>`}` : '';
   return `<section class="panel recap"><h3>Weekly recap <small>${n ? niceDate(n.day) + ' · by your coach' : ''}</small></h3>${n ? n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('') : ''}${planLine}</section>`;
 }
 function habitGrid() {
