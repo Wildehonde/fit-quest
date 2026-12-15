@@ -1,6 +1,6 @@
 // New user: sign-in page, setup, check-in, metric log, settings
 const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib');const assert=require('assert');
-(async()=>{const b=await chromium.launch();const U='http://localhost:8787/?nosw';
+(async()=>{const b=await chromium.launch();const U=process.env.FQ_URL||'http://localhost:8787/?nosw';
  let p=await page(b,{});await p.goto(U);await p.waitForSelector('text=Email me a sign-in link');
  await p.screenshot({path:__dirname+'/out/signin.png'});
  await p.fill('input[name=email]','test@example.com');await p.click('text=Email me a sign-in link');await p.waitForSelector('text=Check your email');

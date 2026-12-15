@@ -1,0 +1,109 @@
+{
+ "syntax": [],
+ "e2e": {
+  "e2e-new-user.js": "pass",
+  "e2e-import-v4.js": "pass"
+ },
+ "axe": {
+  "signin": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 1,
+    "sample": [
+     "button"
+    ]
+   }
+  ],
+  "setup": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 1,
+    "sample": [
+     ".wide"
+    ]
+   },
+   {
+    "id": "select-name",
+    "impact": "critical",
+    "n": 1,
+    "sample": [
+     "select"
+    ]
+   }
+  ],
+  "today-desktop": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 18,
+    "sample": [
+     ".wide",
+     ".row > button:nth-child(1)"
+    ]
+   }
+  ],
+  "today-phone": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 7,
+    "sample": [
+     ".wide",
+     ".row > button:nth-child(1)"
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 20,
+    "sample": [
+     "button[onclick=\"saveToday()\"]",
+     ".row > button[type=\"button\"]:nth-child(1)"
+    ]
+   },
+   {
+    "id": "select-name",
+    "impact": "critical",
+    "n": 1,
+    "sample": [
+     "select"
+    ]
+   }
+  ],
+  "empty": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 2,
+    "sample": [
+     ".wide",
+     ".before"
+    ]
+   }
+  ],
+  "long-phone": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "n": 4,
+    "sample": [
+     ".wide",
+     ".row > button:nth-child(1)"
+    ]
+   }
+  ]
+ },
+ "consoleErrors": [],
+ "bytes": 61889,
+ "readyMs_desktop": 962,
+ "readyMs_phone": 960,
+ "axeTotal": 55,
+ "axeRules": [
+  "color-contrast",
+  "select-name"
+ ]
+}
