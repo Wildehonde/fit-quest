@@ -6,7 +6,7 @@ const SUPABASE_KEY = 'sb_publishable_4HvCAmnUhJwnSksFYLlO_Q_oy-S1S2d'; // publis
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const XP = { checkin: 20, session: 30, habit: 5, pb: 75 };
-const SCORE_K = 0.10; // logistic width: +10% from baseline ≈ 73, 0% ≈ 50
+const SCORE_K = 0.10; // no-target metrics: logistic width, +10% from baseline ≈ 73, 0% ≈ 50
 const SESSIONS = ['Gym', 'Run', 'Walk', 'Ride', 'Swim', 'Class', 'Sport', 'Mobility', 'Other'];
 const SESSION_ICON = { Gym: '🏋️', Run: '🏃', Walk: '🚶', Ride: '🚴', Swim: '🏊', Class: '🤸', Sport: '⚽', Mobility: '🧘', Other: '💪', Rest: '☾' };
 const DOW = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -110,7 +110,13 @@ function ratio(m) {
   if (!(scale > 0)) { const span = m.target != null ? Math.abs(+m.target - base) : 10; scale = span > 0 ? span : 1; }
   return delta / scale;
 }
-const metricScore = m => clamp(100 / (1 + Math.exp(-ratio(m) / SCORE_K)), 0, 100);
+// With a target: 50 at the start, 90 at the target (straight line), up to 100 at 150% of the way, 0 at 125% backwards.
+// Without one: the % change curve, capped at 90, so only a met target can score above 90.
+function metricScore(m) {
+  const p = targetPct(m);
+  if (p != null) return clamp(p <= 1 ? 50 + 40 * p : 90 + 20 * (p - 1), 0, 100);
+  return clamp(100 / (1 + Math.exp(-ratio(m) / SCORE_K)), 0, 90);
+}
 function targetPct(m) {
   if (m.target == null) return null;
   const denom = m.better === 'down' ? +m.baseline - +m.target : +m.target - +m.baseline;
@@ -173,7 +179,7 @@ async function addXP(n) {
   const before = levelInfo(D.profile.xp).level;
   D.profile.xp += n;
   const r = await sb.from('profiles').update({ xp: D.profile.xp, updated_at: new Date().toISOString() }).eq('user_id', user.id);
-  if (r.error) throw r.error;
+  if (r.error) { D.profile.xp -= n; throw r.error; }
   const after = levelInfo(D.profile.xp).level;
   if (after > before) celebrate(`Level ${after}!`, `You're now ${stageName(after)}.`);
 }
@@ -191,7 +197,7 @@ async function run(fn) {
   V.busy = false; render();
 }
 
-/* ---------- Today draft ---------- */
+/* ---------- Today: every tap saves at once ---------- */
 function draft() {
   if (V.draft && V.draft.day === today()) return V.draft;
   const r = D.checkins[today()], planned = plannedOn(today()) || suggestedOn(today());
@@ -203,40 +209,86 @@ function draft() {
   };
   return V.draft;
 }
-function pendingXP() { // what saving now would grant: { xp, g } with g the new xp_granted
+function pendingXP() { // what saving the draft now would grant: { xp, g } with g the new xp_granted
   const t = draft(), was = (D.checkins[today()] || {}).xp_granted || {}, g = { ...was, habits: [...(was.habits || [])] };
   let xp = 0;
-  if (!g.checkin) { g.checkin = true; xp += XP.checkin; }
+  const any = t.status || t.habits.size;
+  if (any && !g.checkin) { g.checkin = true; xp += XP.checkin; }
   if (t.status === 'trained' && !g.session) { g.session = true; xp += XP.session; }
   for (const id of t.habits) if (!g.habits.includes(id)) { g.habits.push(id); xp += XP.habit; }
   return { xp, g };
 }
-window.setStatus = s => { const t = draft(); t.status = t.status === s ? null : s; render(); };
-window.toggleHabit = id => { const t = draft(); t.habits.has(id) ? t.habits.delete(id) : t.habits.add(id); render(); };
-window.swapSession = () => openModal(`<h2>Swap today's session</h2><div class="chips big">${SESSIONS.map(s => `<button type="button" class="chip" onclick="pickSession('${s}')">${SESSION_ICON[s]} ${s}</button>`).join('')}</div>`);
-window.pickSession = s => { const t = draft(); t.session = s; if (t.status === 'rest') t.status = null; closeModal(); render(); };
-window.saveToday = () => run(async () => {
-  const t = draft(), { xp, g } = pendingXP();
-  await saveCheckin(today(), { status: t.status || 'skipped', session_type: t.status === 'trained' ? (t.session || null) : null, habit_ids: [...t.habits], xp_granted: g });
+const plannedSession = () => { const p = plannedOn(today()) || suggestedOn(today()); return p && p !== 'Rest' ? p : null; };
+// Today repaints by patching the page in place, so a button never disappears under a finger mid-tap and focus stays put.
+function morphKids(a, bk) {
+  const ak = [...a.childNodes]; bk = [...bk];
+  if (ak.length !== bk.length) return a.replaceChildren(...bk);
+  ak.forEach((n, i) => morph(n, bk[i]));
+}
+function morph(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return a.replaceWith(b);
+  if (a.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  if (a.nodeType !== 1 || a.isEqualNode(b)) return;
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+  if (a.type === 'checkbox') a.checked = b.checked;
+  morphKids(a, b.childNodes);
+}
+function paint() {
+  const app = $('#app');
+  if (!user || !D || needsSetup() || !app.querySelector('.today')) return render();
+  const tpl = document.createElement('template'); tpl.innerHTML = mainPage();
+  morphKids(app, tpl.content.childNodes);
+}
+function xpFloat(k, xp) {
+  const el = document.querySelector(`[data-k="${k}"] .tick`) || document.querySelector(`[data-k="${k}"]`) || $('#tstatus'); if (!el) return;
+  const r = el.getBoundingClientRect(), f = document.createElement('span');
+  f.className = 'xpfloat'; f.setAttribute('aria-hidden', 'true'); f.textContent = `+${xp} XP`;
+  f.style.left = `${r.left + r.width / 2}px`; f.style.top = `${r.top - 6}px`;
+  document.body.appendChild(f); setTimeout(() => f.remove(), 1000);
+}
+// Writes go one at a time, in tap order, and each one saves the latest state of Today, so quick taps are never dropped.
+V.q = Promise.resolve(); V.pending = 0;
+function saveSoon(k, undo, save = writeToday) {
+  V.pending++; paint();
+  V.q = V.q.then(async () => {
+    try { await save(k); }
+    catch (e) {
+      console.error(e); undo();
+      if (V.pending === 1) V.draft = null; // nothing else queued: show exactly what is stored
+      toast("Couldn't save that. Check your connection and tap again.");
+    }
+    V.pending--; paint();
+  });
+}
+async function writeToday(k) {
+  const t = draft(), was = (D.checkins[today()] || {}).xp_granted || {}, { xp, g } = pendingXP();
+  if (!D.checkins[today()] && !xp && !t.status && !t.habits.size && t.session === plannedSession()) return;
+  const sess = t.status === 'trained' ? t.session || null : t.session !== plannedSession() ? t.session : null; // a swap is kept even before Done
+  await saveCheckin(today(), { status: t.status || 'skipped', session_type: sess, habit_ids: [...t.habits], xp_granted: g });
   await addXP(xp);
-  V.draft = null;
-  toast(t.status === 'trained' ? `${t.session || 'Training'} recorded` : t.status === 'rest' ? 'Rest day recorded' : 'Check-in saved', xp);
-});
+  if (g.session && !was.session) toast(`${t.session || 'Training'} recorded`, xp);
+  else if (g.checkin && !was.checkin) toast(t.status === 'rest' ? 'Rest day recorded' : 'Checked in for today', xp);
+  else if (xp) xpFloat(k, xp);
+}
+window.setStatus = s => { const t = draft(), was = t.status; t.status = was === s ? null : s; saveSoon(s === 'trained' ? 'done' : 'rest', () => { if (t.status !== was) t.status = was; }); };
+window.toggleHabit = id => { const t = draft(), on = !t.habits.has(id); on ? t.habits.add(id) : t.habits.delete(id); saveSoon('h:' + id, () => { if (t.habits.has(id) === on) on ? t.habits.delete(id) : t.habits.add(id); }); };
+window.swapSession = () => openModal(`<h2>Swap today's session</h2><div class="chips big">${SESSIONS.map(s => `<button type="button" class="chip" onclick="pickSession('${s}')">${SESSION_ICON[s]} ${s}</button>`).join('')}</div>`);
+window.pickSession = s => {
+  const t = draft(), was = { session: t.session, status: t.status };
+  t.session = s; if (t.status === 'rest') t.status = null; closeModal();
+  saveSoon('swap', () => { if (t.session === s) Object.assign(t, was); });
+};
 
 /* ---------- habit grid ---------- */
-window.gridTick = (day, id, on) => run(async () => {
-  const r = D.checkins[day], ids = new Set((r && r.habit_ids) || []);
-  on ? ids.add(id) : ids.delete(id);
-  const patch = { habit_ids: [...ids] };
-  let xp = 0;
-  if (day === today()) {
-    const t = draft(); on ? t.habits.add(id) : t.habits.delete(id);
-    const g = { habits: [], ...((r && r.xp_granted) || {}) };
-    if (g.checkin && on && !g.habits.includes(id)) { g.habits.push(id); xp = XP.habit; patch.xp_granted = g; }
-  }
-  await saveCheckin(day, patch);
-  await addXP(xp);
-});
+window.gridTick = (day, id, on) => {
+  if (day === today()) { const t = draft(); if (t.habits.has(id) !== on) toggleHabit(id); return; }
+  saveSoon(null, () => {}, async () => { // past days: no XP
+    const r = D.checkins[day], ids = new Set((r && r.habit_ids) || []);
+    on ? ids.add(id) : ids.delete(id);
+    await saveCheckin(day, { habit_ids: [...ids] });
+  });
+};
 window.shiftMonth = n => { if (innerWidth < 820) { V.gEnd = addDays(V.gEnd < today() ? V.gEnd : today(), 7 * n); return render(); } const [y, m] = viewedMonth().split('-').map(Number); const d = new Date(y, m - 1 + n, 1); V.month = iso(d).slice(0, 7); render(); };
 function viewedMonth() { const min = started().slice(0, 7), max = today().slice(0, 7); return clamp2(V.month || max, min, max); }
 const clamp2 = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
@@ -414,18 +466,17 @@ function suggestedOn(day) { const ws = weekStart(day), p = !planFor(ws) && planF
 function todayBlock() {
   const t = draft(), acc = plannedOn(today()), sug = acc ? null : suggestedOn(today()), planned = acc || sug, saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
   const pl = planned && planned !== 'Rest' ? planned : null, sess = t.session || pl, done = t.status === 'trained', rest = t.status === 'rest';
-  const rec = saved && saved.status === (t.status || 'skipped') && (!done || saved.session_type === (t.session || null));
-  const clean = g.checkin && rec && [...t.habits].sort() + '' == [...saved.habit_ids || []].sort();
   const title = rest ? 'Rest day' : done ? `${sess || 'Training'} done` : sess || (planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?');
-  const sub = t.status ? rec ? 'Saved. Counts toward your week.' : 'Tap Save today to record it' : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
-  const hs = activeHabits();
-  const { xp } = pendingXP();
-  return `<section class="panel"><h3>Today <small>${niceDate(today())}</small></h3>
+  const sub = t.status ? 'Counts toward your week' : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
+  const hs = activeHabits(), on = id => t.habits.has(id);
+  const xpToday = (g.checkin ? XP.checkin : 0) + (g.session ? XP.session : 0) + (g.habits || []).length * XP.habit;
+  const status = V.pending ? '<span class="spin" aria-hidden="true"></span><span>Saving…</span>' : g.checkin ? `<span class="ok" aria-hidden="true">✓</span><span>Saved${xpToday ? ` · <b>+${xpToday} XP</b> today` : ''}</span>` : '<span>Tap what you did today. It saves as you go.</span>';
+  return `<section class="panel today"><h3>Today <small>${niceDate(today())}</small></h3>
     <div class="item plan"><div class="ic">${rest ? '☾' : SESSION_ICON[sess] || '💪'}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
-      <div class="acts"><button class="pill" onclick="swapSession()">Swap</button><button class="pill ${rest ? 'on' : ''}" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button class="pill do ${done ? 'on' : ''}" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}><span class="tick ${done ? 'on' : ''}" aria-hidden="true">✓</span>Done</button></div></div>
-    ${hs.map(h => `<button type="button" class="item" onclick="toggleHabit('${h.id}')" aria-pressed="${t.habits.has(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${t.habits.has(h.id) ? 'on' : ''}">✓</span></button>`).join('')}
+      <div class="acts"><button type="button" class="pill" data-k="swap" onclick="swapSession()">Swap</button><button type="button" class="pill ${rest ? 'on' : ''}" data-k="rest" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button type="button" class="pill do ${done ? 'on' : ''}" data-k="done" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}><span class="tick ${done ? 'on' : ''}" aria-hidden="true">✓</span>Done</button></div></div>
+    ${hs.map(h => `<button type="button" class="item" data-k="h:${h.id}" onclick="toggleHabit('${h.id}')" aria-pressed="${on(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${on(h.id) ? 'on' : ''}" aria-hidden="true">✓</span></button>`).join('')}
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
-    <button type="button" class="wide${clean || !(hs.length || t.status) ? ' ghost' : ''}" onclick="saveToday()">${clean ? '✓ Saved for today' : g.checkin ? 'Update today' : 'Save today'}${xp ? ` · +${xp} XP` : ''}</button></section>`;
+    <p class="tstatus${g.checkin && !V.pending ? ' done' : ''}" id="tstatus" role="status">${status}</p></section>`;
 }
 const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const planAdds = pl => (pl.habit_changes || []).filter(h => h.add && !D.habits.some(x => x.name === h.add && !x.active_to));
@@ -460,14 +511,58 @@ function weekBlock() {
     : `<button type="button" class="link" onclick="editPlan('${ws}')">Plan this week</button>`;
   return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p || sp)}<div class="week">${days}</div>${foot}</section>`;
 }
+const SESS_WORD = { Gym: 'gym session', Sport: 'sport session', Mobility: 'mobility session', Other: 'session' };
+// What moved the score since 7 days ago: the part that moved most, with the facts behind it.
+function scoreWhy(s, last) {
+  const T = today(), parts = [];
+  if (s.con != null && last.con != null) parts.push(['con', s.con, last.con, s.res == null ? 1 : 0.3]);
+  if (s.res != null && last.res != null) parts.push(['res', s.res, last.res, s.con == null ? 1 : 0.7]);
+  const [k, now, was] = parts.sort((a, b) => Math.abs((b[1] - b[2]) * b[3]) - Math.abs((a[1] - a[2]) * a[3]))[0] || [];
+  if (!k || Math.round(now) === Math.round(was)) return s.res != null && last.res == null ? 'Results started: first number logged this week' : '';
+  const head = `${k === 'con' ? 'Consistency' : 'Results'} ${Math.round(was)} → ${Math.round(now)}`;
+  if (k === 'con') {
+    const ws = addDays(weekStart(T), -7); let n = 0, hit = 0, slots = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(ws, i), r = D.checkins[d]; if (d < started()) continue;
+      if (r && r.status === 'trained') n++;
+      const done = (r && r.habit_ids) || [], hs = activeHabits(d); slots += hs.length; hit += hs.filter(h => done.includes(h.id)).length;
+    }
+    return `${head}: last week ${n} of ${weeklyGoal()} sessions${slots ? `, ${Math.round(hit / slots * 100)}% of habits ticked` : ''}`;
+  }
+  const ago = addDays(T, -7), ms = D.metrics.filter(m => m.active).map(m => [metricState(m), metricState(m, ago)]).filter(([a]) => a.scored);
+  const ch = ([a, b]) => Math.abs(metricScore(a) - (b.scored ? metricScore(b) : 50)), [a, b] = ms.sort((x, y) => ch(y) - ch(x))[0] || [];
+  if (!a) return head;
+  return `${head}: ${esc(a.name)} ${b.scored ? `${fmtVal(a, b.current)} → ${fmtVal(a, a.current)}` : 'scored for the first time'}`;
+}
+// The single best next step. Only claims a points effect it has computed by re-scoring with that change.
+function nextAction(s) {
+  const T = today(), r = D.checkins[T], ids = (r && r.habit_ids) || [], plan = plannedOn(T) || suggestedOn(T);
+  const sim = rec => { const had = T in D.checkins, old = D.checkins[T]; D.checkins[T] = { ...(r || {}), ...rec }; const v = scores(); if (had) D.checkins[T] = old; else delete D.checkins[T]; return v; };
+  const gain = v => Math.round(v.con) - Math.round(s.con), opts = [];
+  if (s.con != null) {
+    const todo = activeHabits(T).filter(h => !ids.includes(h.id)).map(h => h.id), all = [...ids, ...todo];
+    if (!answered(r) && plan && plan !== 'Rest') opts.push([`Do today's ${SESS_WORD[plan] || plan.toLowerCase()}${todo.length ? ', tick your habits' : ''} and save`, gain(sim({ status: 'trained', habit_ids: all }))]);
+    else if (todo.length) opts.push([`Tick today's ${todo.length} habit${todo.length > 1 ? 's' : ''} and save`, gain(sim({ habit_ids: all }))]);
+  }
+  const best = opts.filter(o => o[1] >= 1)[0];
+  if (best) return `${best[0]}: +${best[1]} consistency`;
+  const ms = D.metrics.filter(m => m.active), last = m => D.entries.filter(e => e.metric_id === m.id).map(e => e.day).sort().pop();
+  const fresh = ms.find(m => !last(m));
+  if (fresh) return `Log your ${esc(fresh.name.toLowerCase())} to start scoring it`;
+  const stale = ms.map(m => [m, last(m)]).filter(([, d]) => d < addDays(T, -7)).sort((a, b) => a[1] < b[1] ? -1 : 1)[0];
+  if (stale) return `Log your ${esc(stale[0].name.toLowerCase())}: last logged ${Math.round((dateOf(T) - dateOf(stale[1])) / 864e5)} days ago`;
+  return '';
+}
 function scoreBlock() {
   const s = scores(), last = scores(addDays(today(), -7));
   const dv = s.overall != null && last.overall != null ? Math.round(s.overall) - Math.round(last.overall) : null;
-  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Results compares each metric with where you started: no change is 50, 10% better is 73, 20% better is 88. Consistency is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
+  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Overall is 70% Results and 30% Consistency.</p><p class="muted"><b>Results</b> scores each number you log. With a target: 50 where you started, 90 when you reach the target, up to 100 beyond it. Without a target it follows your % change (10% better is 73) and stops at 90. Numbers you haven't logged yet don't count.</p><p class="muted"><b>Consistency</b> is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
   if (s.overall == null) return `<section class="panel"><h3>Overall score</h3><div class="empty sempty"><div class="ring" aria-hidden="true">0–100</div><p><b>No score yet</b>Save today or log a number and your first score appears here.</p></div>${how}</section>`;
-  const part = (v, label) => `<div><b>${v == null ? '–' : Math.round(v)}</b>${label}<div class="bar gbar"><i style="width:${v == null ? 0 : Math.round(v)}%"></i></div></div>`;
+  const part = (v, label, sub) => `<div><b>${v == null ? '–' : Math.round(v)}</b>${label} <small>${sub}</small><div class="bar gbar"><i style="width:${v == null ? 0 : Math.round(v)}%"></i></div></div>`;
+  const why = dv ? scoreWhy(s, last) : '', next = nextAction(s);
   return `<section class="panel"><h3>Overall score <small>${dv == null ? '' : dv === 0 ? 'same as last week' : `${dv > 0 ? '▲' : '▼'} ${Math.abs(dv)} vs last week`}</small></h3>
-    <div class="score"><div class="big">${s.overall == null ? '–' : Math.round(s.overall)}</div><div class="parts">${part(s.res, 'Results · 70%')}${part(s.con, 'Consistency · 30%')}</div></div>
+    <div class="score"><div class="big">${Math.round(s.overall)}</div><div class="parts">${part(s.res, 'Results', 'your numbers · 70%')}${part(s.con, 'Consistency', 'last 4 weeks · 30%')}</div></div>
+    ${why || next ? `<ul class="sact">${why ? `<li><span>Why</span>${why}</li>` : ''}${next ? `<li class="nx"><span>Next</span>${next}</li>` : ''}</ul>` : ''}
     ${how}</section>`;
 }
 function metricsBlock() {
@@ -477,8 +572,8 @@ function metricsBlock() {
     const aim = m.better === 'down' ? 'lower is better' : 'higher is better', u = unitWord(m), g = toGo(m, m.current);
     return `<div class="m"><div><b>${esc(m.name)}</b><small${m.scored ? ` class="${d.cl}"` : ''}>${m.scored ? `${d.arrow} since start` : `Started at ${fmtVal(m, m.baseline)}`}</small></div>
       <div><b>${fmtVal(m, m.scored ? m.current : m.baseline)}</b><small>${!m.scored ? aim : better(m, m.best, m.current) ? `best ${fmtVal(m, m.best)}` : 'best so far'}</small></div>
-      <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small>No target · ${aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g}</small>`}</div></div>
-      <div class="s" title="Score out of 100. 50 means no change from where you started; 10% better is 73.">${m.scored ? Math.round(metricScore(m)) : '–'}<small>score</small></div>
+      <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small>No target · ${m.scored && metricScore(m) >= 89.5 ? 'set one to score above 90' : aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g}</small>`}</div></div>
+      <div class="s${m.scored ? '' : ' un'}" title="${m.scored ? `Score out of 100. ${tp != null ? '50 where you started, 90 at your target, up to 100 beyond it.' : 'Follows your % change from the start and stops at 90 until you set a target.'}` : 'Not scored yet: log a value to score it.'}">${m.scored ? Math.round(metricScore(m)) : '–'}<small>${m.scored ? 'score' : 'log to score'}</small></div>
       <button type="button" class="pill"${open ? '' : ` title="Log a new ${esc(m.name.toLowerCase())}"`} onclick="logMetric('${m.id}')">${open ? 'Cancel' : `Log${u ? ' ' + esc(u) : ''}`}</button>
       ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><label class="lin"><input id="log-${m.id}" aria-label="New ${esc(m.name.toLowerCase())}${u && !isTime(m) ? ' in ' + esc(u) : ''}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value'}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}" autocomplete="off" oninput="previewMetric('${m.id}')">${u && !isTime(m) ? `<span>${esc(u)}</span>` : ''}</label><button class="sm">Save</button><small class="prev" id="prev-${m.id}" aria-live="polite">For today, ${niceDate(today())} · now ${fmtVal(m, m.current)}</small></form>` : ''}</div>`;
   }).join('');
@@ -507,7 +602,7 @@ function habitGrid() {
   const top = `<section class="panel"><div class="hhead"><h3>Habits${ph ? '' : ' this month'}</h3><div class="hmonth"><button type="button" class="ghost sm" ${first > started() ? '' : 'disabled'} onclick="shiftMonth(-1)" aria-label="Earlier">‹</button><b>${label}</b><button type="button" class="ghost sm" ${last < T ? '' : 'disabled'} onclick="shiftMonth(1)" aria-label="Later">›</button></div></div>`;
   if (!hs.length) return `${top}<div class="empty"><p><b>Your month of habits shows up here</b>Each habit gets a row and every tick fills a day.</p><button type="button" class="ghost sm" onclick="openSettingsAt('habit')">+ Add a habit</button></div></section>`;
   const head = days.map(d => `<th class="${tc(d)} ${d > T ? 'is-future' : ''}"><span>${+d.slice(8)}</span><small>${'SMTWTFS'[dateOf(d).getDay()]}</small></th>`).join('');
-  const rows = hs.map(h => `<tr><th class="hlabel" title="${esc(h.name)}">${esc(h.icon)} ${esc(h.name)}</th>${days.map(d => `<td class="${tc(d)}"><input type="checkbox" aria-label="${esc(h.name)} on ${d}" ${has(d, h) ? 'checked' : ''} ${d > T || !habitActiveOn(h, d) || d < started() ? 'disabled' : ''} onchange="gridTick('${d}','${h.id}',this.checked)"></td>`).join('')}</tr>`).join('');
+  const rows = hs.map(h => `<tr><th class="hlabel" title="${esc(h.name)}"><span>${esc(h.icon)} ${esc(h.name)}</span></th>${days.map(d => `<td class="${tc(d)}"><input type="checkbox" aria-label="${esc(h.name)} on ${d}" ${has(d, h) ? 'checked' : ''} ${d > T || !habitActiveOn(h, d) || d < started() ? 'disabled' : ''} onchange="gridTick('${d}','${h.id}',this.checked)"></td>`).join('')}</tr>`).join('');
   const pts = [];
   const prog = days.map(d => {
     const act = hs.filter(h => habitActiveOn(h, d));
