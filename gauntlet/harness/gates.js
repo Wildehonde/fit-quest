@@ -9,12 +9,12 @@ const AXE = fs.readFileSync(process.env.AXE || '/tmp/gtools/node_modules/axe-cor
 const root = path.resolve(__dirname, '../..');
 const R = { syntax: [], e2e: {}, axe: {}, consoleErrors: [], bytes: 0 };
 
-for (const f of ['app.js', 'import-v4.js', 'sw.js']) { try { execSync(`node --check ${f}`, { cwd: root, stdio: 'pipe' }); } catch (e) { R.syntax.push(f + ': ' + e.stderr.toString().split('\n')[0]); } }
-for (const t of ['e2e-new-user.js', 'e2e-import-v4.js']) {
-  try { const o = execSync(`node tests/${t}`, { cwd: root, stdio: 'pipe', env: { ...process.env } }).toString(); R.e2e[t] = /errors \[\]/.test(o) ? 'pass' : 'fail: ' + o.slice(-300); }
+for (const f of ['app.js', 'friends.js', 'import-v4.js', 'sw.js']) { try { execSync(`node --check ${f}`, { cwd: root, stdio: 'pipe' }); } catch (e) { R.syntax.push(f + ': ' + e.stderr.toString().split('\n')[0]); } }
+for (const t of ['e2e-new-user.js', 'e2e-import-v4.js', 'e2e-friends.js']) {
+  try { const o = execSync(`node tests/${t}`, { cwd: root, stdio: 'pipe', env: { ...process.env } }).toString(); R.e2e[t] = /errors \[\]|e2e ok/.test(o) ? 'pass' : 'fail: ' + o.slice(-300); }
   catch (e) { R.e2e[t] = 'fail: ' + (e.stderr || e.stdout || '').toString().slice(0, 300); }
 }
-R.bytes = ['app.js', 'import-v4.js', 'styles.css', 'index.html', 'fonts.css', 'vendor/supabase.js', ...fs.readdirSync(path.join(root, 'fonts')).map(f => 'fonts/' + f)].reduce((a, f) => a + fs.statSync(path.join(root, f)).size, 0);
+R.bytes = ['app.js', 'friends.js', 'import-v4.js', 'styles.css', 'index.html', 'fonts.css', 'vendor/supabase.js', ...fs.readdirSync(path.join(root, 'fonts')).map(f => 'fonts/' + f)].reduce((a, f) => a + fs.statSync(path.join(root, f)).size, 0);
 
 const STATES = [
   ['signin', null, 'desktop', async p => { await p.goto(BASE); await p.waitForSelector('input[type=email]'); }],
