@@ -63,7 +63,7 @@ Service worker cache `fq-v5.0.0`. The old v3/v4 code (`core.js`, `howto.js`, the
 - **Schema:** grants for the Data API added to `schema.sql` (newer Supabase projects do not expose tables automatically).
 - Tested locally: `tests/coach-test.sh` runs the function in Deno against the test database (wrong key, initialize, tools/list, each tool, a bad plan).
 
-## v5.2 gauntlet polish (15 Dec 2026, on a branch, not live)
+## v5.2 gauntlet polish (15 Dec 2026, live)
 Built in a gauntlet loop: blind judges compared each change with the previous version, and test-user agents who never saw the code ran the key jobs. A change shipped only if it won the blind comparison, no test user did worse, and every check stayed green. Harness and ledger: `gauntlet/`. Service worker cache `fq-v5.2.0`.
 
 - **Today matches the coach.** With no accepted plan, Today shows the coach's suggested session ("Run · Coach suggests"). The session row has Swap, Rest day and a labelled **Done**. Swapping no longer marks the session done. Controls stay in place after tapping (the option that no longer applies is greyed out), so rows never move under a quick tap. Once nothing has changed since saving, the button becomes a quiet "✓ Saved for today".
@@ -74,6 +74,20 @@ Built in a gauntlet loop: blind judges compared each change with the previous ve
 - **Setup:** two steps. Step 1: name (optional), sessions per week (1 to 7 picker, default 4), and three suggested habits already picked. Step 2: pick one number to improve. A preset asks only "Where are you now?" and "Goal: down to/up to"; "Something else" shows the custom fields. Old-data import sits behind "Used Fit Quest before?" and opens on its own when a v4 save is found.
 - **Phone:** a one-row header that doesn't stick (avatar, streak, XP bar, gear). The habit grid shows the 7 days ending today, with week paging and names truncated (full name in a title). Modals are bottom sheets that are always in view. Desktop keeps the full month.
 - **Accessibility:** primary buttons use dark text on the same orange (6.2:1). axe WCAG 2.1 AA violations went from 55 to 0. Fonts: one variable Inter face, and the unused Barlow 600 is removed.
+
+## v5.3 instant save, plan and scores (15 Dec 2026, owner approved the three targets)
+Service worker cache `fq-v5.3.0`.
+- **Instant save:** the Save button is gone. Every tap on Done, Rest day, a habit tick, a swap, or today's cell in the habit grid shows straight away and saves in the background. Saves run one at a time in tap order, and each writes the card's latest state. A failed save puts the tick back and says so. A status line ("Tap what you did today. It saves as you go." / "Saving…" / "✓ Saved · +60 XP today") stands in for the button. XP rules are unchanged, except that check-in XP needs at least one thing recorded. A "+5 XP" float appears per habit, and the bigger toast shows for the first check-in and the session. Today patches the page in place so controls never move under a tap. A swap before Done is saved as `session_type` with status `skipped` (no XP), so it survives a reload.
+- **Coach plan:** the This week card opens with a headline ("1 of 4 sessions · 3 to go in 6 days"). It only says "on track" from an accepted plan. Suggested days show dashed in This week, and the recap holds the plan strip, "Nothing changes until you use it", Use this plan and Change plan. A habit the plan adds is an opt-in checkbox, off by default. After accepting, a "Plan in use" banner stays. "Change plan" is the one editing verb. The editor opens pre-filled with the coach's plan, with full day names and today highlighted, and its Save stays in view. The morning note links to the plan ("See this week's plan from your coach").
+- Tested, not adopted: showing the week once (moving the plan into This week, or replacing the This week preview with a pointer). Blind judges preferred seeing the suggestion in both places (3/8 and 4/8).
+
+### Score rule change (15 Dec 2026, owner approved)
+Real data showed scores nobody could trust: Push-ups 20 to 31 scored 100 with 9 reps still to go (+55% saturates the % curve), Plank 99 with no target. New per-metric rule, smallest honest fix:
+- **With a target:** score = 50 + 40 × progress toward the target (0% of the way = 50, halfway = 70, target met = 90), then +20 per extra 100% of the gap, so 100 only at 150% of the way. Going backwards drops 40 per gap, floored at 0.
+- **Without a target:** the % change curve as before (0% = 50, +10% = 73, +20% = 88), capped at 90. Only a met target can score above 90.
+- Unlogged metrics still don't count; the row shows "–" and "log to score". Results is still the mean, Overall still 70/30.
+- Effect on the seeded users: returning 73 to 69 (Results 73 to 69), long 75 to 72 (Results 77 to 73). Consistency unchanged.
+- The Overall card now says what moved it this week (the part that moved most, with last week's sessions and habit rate, or the metric that changed most) and one next step. A points effect is shown only when computed by re-scoring with that change ("+1 consistency"); otherwise it points at an unlogged or stale (7+ days) metric with no claimed effect.
 
 ## Earlier versions (summary)
 - **v1 to v2 (Oct 2026)**: phone-first game with XP, levels, streaks, a bobblehead avatar, an athlete card, earn-your-habits slots, progress photos and Iron 75 challenge tiers.
@@ -128,7 +142,7 @@ score = 100 / (1 + e^(−r / 0.10))
 
 The curve is centred on 50 so "no change yet" is neutral, and it flattens so one huge jump cannot leave the 0–100 range. **Results** is the unweighted average of those scores. A metric counts only after you log a value (a baseline alone does not). Adding a metric therefore does not pull the average until you update it.
 
-A target is a **progress bar only** (`how far from baseline toward the target`, which may pass 100%). It does not change the score, so a soft target cannot inflate Results and a hard one cannot punish them.
+A target is a **progress bar only** (`how far from baseline toward the target`, which may pass 100%). It does not change the score, so a soft target cannot inflate Results and a hard one cannot punish them. *(Superseded 15 Dec 2026: see "Score rule change" above.)*
 
 ### Consistency, streak, overall
 You set sessions per week (1–7). The other days that week are **planned rest**.

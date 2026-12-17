@@ -3,6 +3,8 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const seed = require('./seed');
+const { sql } = require('../../tests/lib');
+const { TODAY } = seed;
 const { open, BASE } = require('./lib');
 
 const out = path.resolve(process.argv[2] || 'gauntlet/captures/current');
@@ -23,11 +25,14 @@ const JOBS = {
     await p.locator('.chip', { hasText: /body weight/i }).click(); await p.locator('[name=baseline]').fill('92.5'); await pause(150); await shot('metric-filled');
     await btn(p, /^start$/i).click(); await pause(900); await shot('first-today');
   } },
-  'j2-checkin': { user: 'returning', run: async (p, shot) => {
+  'j2-checkin': { user: 'returning', run: async (p, shot, u) => {
+    const one = q => sql(q.replace('$U', u.id)), xp0 = +one(`select xp from profiles where user_id='$U'`);
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300); await shot('today');
     await btn(p, /^done$/i).click(); await pause(150);
     await btn(p, /7h\+ sleep/i).click(); await btn(p, /2L water/i).click(); await pause(150); await shot('ticked');
-    await btn(p, /save today|save/i).click(); await pause(600); await shot('saved');
+    await p.waitForFunction(() => window.V && V.pending === 0); await pause(600); await shot('saved'); // every tap saves: no Save button
+    const row = one(`select status||' '||coalesce(session_type,'-')||' '||array_length(habit_ids,1) from checkins where user_id='$U' and day='${TODAY}'`), gained = +one(`select xp from profiles where user_id='$U'`) - xp0;
+    if (row !== 'trained Run 2' || gained !== 60) throw new Error(`j2 not saved: ${row}, +${gained} XP`);
   } },
   'j3-swap': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300);
@@ -43,7 +48,7 @@ const JOBS = {
   } },
   'j5-plan': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300);
-    await btn(p, /plan this week|edit this week|plan/i).click(); await pause(300); await shot('plan-open');
+    await btn(p, /plan this week|change plan/i).click(); await pause(300); await shot('plan-open');
   } },
   'j6-recap': { user: 'returning', run: async (p, shot) => {
     await p.goto(BASE); await p.waitForLoadState('networkidle'); await pause(300);
@@ -76,7 +81,7 @@ const JOBS = {
       const p = await open(b, { user, view, fail: d.fail, slow: d.slow });
       let n = 0;
       const shot = async (label, full = false) => { const f = path.join(out, view, `${job}-${++n}-${label}.png`); await p.screenshot({ path: f, fullPage: full }); log.push({ view, job, step: n, label, file: path.relative(out, f) }); };
-      try { await d.run(p, shot); }
+      try { await d.run(p, shot, user); }
       catch (e) { await shot('FAILED').catch(() => {}); log.push({ view, job, error: e.message.split('\n')[0] }); }
       if (p.errors.length && !d.fail) log.push({ view, job, consoleErrors: p.errors });
       await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close();

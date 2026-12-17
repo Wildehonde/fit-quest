@@ -45,3 +45,13 @@ Then by hand: the last two contrast issues (future grid days, days before start)
 **Gates:** e2e pass, axe 55 → 0, console errors 0, ready about 1 s, our files 61.9 → 73.4 KB (about 1% of the whole page).
 **Judge's top three now:** (1) ticks need a separate Save while the grid and Settings save instantly; (2) the week shows twice (This week and the recap plan) and the page repeats itself; (3) score oddities with real data (push-ups 100 with 9 reps to go, plank 99 with no target) and truncated grid names.
 Owner decision (15 Dec): the size budget counts the whole page. Baseline 399.7 KB, now 388.9 KB (the removed font outweighs the code growth), budget 459.6 KB: green.
+
+## Round 4: owner-approved targets (15 Dec, on v5.2)
+| Change | Blind picks | Test user | Result |
+| --- | --- | --- | --- |
+| Ticks save instantly, no Save button | 11/12 (the one loss was two identical screens) | record today: 9 commands vs 6; no wrong turns; the user checked yesterday's water in the grid instead of wrongly ticking today's | shipped |
+| Scores follow the target; score card says why and what next | 8/8 | fix past day + explain score: 5 vs 6 | shipped |
+| Week once: plan moved into This week | 3/8 | accept plan: 10 vs 6, 1 wrong turn | redo |
+| Redo: plan in recap, pointer in This week | 4/8 (2 judges) | accept plan: 5 | redo |
+| Redo 2: v5.2 layout + pre-filled editor, opt-in habit, "Change plan", headline | 7/8 | accept plan: 11, then 9 after adding a link from the coach note (v5.2: 6) | shipped, slower plan job flagged to the owner |
+Gates: e2e pass, axe 0, console errors 0, 401.1 KB (budget 459.6 KB).

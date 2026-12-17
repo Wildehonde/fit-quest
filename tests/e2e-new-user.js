@@ -13,10 +13,30 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  await p.click('.chip:has-text("Body weight")');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
  await p.click('button:has-text("Start")');await p.waitForSelector('text=Overall score');
  const ms=sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`);console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',ms);assert.equal(ms,'Body weight kg down 92.5 85');
- await p.click('.item.plan button:has-text("Done")');await p.click('.item:has-text("7h+ sleep")');
- const btn=await p.textContent('button:has-text("Save today")');console.log('btn',btn);
- await p.click('button:has-text("Save today")');await p.waitForSelector('button:has-text("Saved for today")');
- console.log('checkin',sql(`select status||' '||session_type||' '||array_length(habit_ids,1)||' '||xp_granted::text from checkins where user_id='${u.id}'`),'xp',sql(`select xp from profiles where user_id='${u.id}'`));
+ // check-in saves on every tap: no Save button
+ const saved=()=>p.waitForFunction(()=>window.V&&V.pending===0&&/Saved/.test((document.querySelector('#tstatus')||{}).textContent||''));
+ const q1=s=>sql(`select ${s} from checkins where user_id='${u.id}'`),xpNow=()=>+sql(`select xp from profiles where user_id='${u.id}'`);
+ await p.waitForSelector('#tstatus:has-text("Tap what you did today")');assert.equal(await p.locator('button:has-text("Save today")').count(),0);assert.equal(q1('count(*)'),'0');
+ await p.click('.item.plan button:has-text("Done")');await p.click('.item:has-text("7h+ sleep")');await saved();
+ const sleepId=sql(`select id from habits where user_id='${u.id}' and name='7h+ sleep'`);
+ console.log('checkin',q1(`status||' '||coalesce(session_type,'-')||' '||array_to_string(habit_ids,',')||' '||xp_granted::text`),'xp',xpNow());
+ assert.equal(q1('status'),'trained');assert.equal(q1(`array_to_string(habit_ids,',')`),sleepId);
+ assert.deepEqual(JSON.parse(q1('xp_granted::text')),{checkin:true,session:true,habits:[sleepId]});assert.equal(xpNow(),55);
+ assert.match(await p.textContent('#tstatus'),/Saved · \+55 XP today/);
+ await p.click('.item.plan button:has-text("Swap")');await p.click('.sheet .chip:has-text("Run")');await saved();
+ assert.equal(q1(`status||' '||session_type`),'trained Run');assert.equal(xpNow(),55);
+ // rapid taps are queued, not dropped
+ const slow=async r=>{if(r.request().method()!=='GET')await new Promise(f=>setTimeout(f,400));await r.fallback();};await p.route('**/rest/v1/checkins**',slow);
+ await p.click('.item:has-text("No alcohol")');await p.click('.item:has-text("2L water")');assert.ok(await p.evaluate(()=>V.pending>0),'second tap landed while saving');
+ assert.equal(await p.locator('.today .item[aria-pressed="true"]').count(),3);await saved();await p.unroute('**/rest/v1/checkins**',slow);
+ assert.equal(q1('array_length(habit_ids,1)'),'3');assert.equal(xpNow(),65);
+ // a reload keeps the ticks
+ await p.reload();await p.waitForSelector('text=Overall score');
+ assert.equal(await p.locator('.today .item[aria-pressed="true"]').count(),3);assert.equal(await p.getAttribute('.item.plan button:has-text("Done")','aria-pressed'),'true');
+ assert.match(await p.textContent('.item.plan'),/Run done/);
+ // unticking saves too, and never takes XP back
+ await p.click('.item:has-text("2L water")');await saved();assert.equal(q1('array_length(habit_ids,1)'),'2');assert.equal(xpNow(),65);
+ assert.equal(q1('status'),'trained');
  await p.click('.m button:has-text("Log")');await p.fill('.logrow input','91.8');await p.click('.logrow button');await p.waitForSelector('text=New best!');
  console.log('xp after pb',sql(`select xp from profiles where user_id='${u.id}'`));await p.click('text=Nice');
  await p.click('text=Plan this week');await p.click('form button:has-text("Save plan")');await p.waitForTimeout(500);
