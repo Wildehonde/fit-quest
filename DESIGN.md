@@ -75,6 +75,18 @@ Built in a gauntlet loop: blind judges compared each change with the previous ve
 - **Phone:** a one-row header that doesn't stick (avatar, streak, XP bar, gear). The habit grid shows the 7 days ending today, with week paging and names truncated (full name in a title). Modals are bottom sheets that are always in view. Desktop keeps the full month.
 - **Accessibility:** primary buttons use dark text on the same orange (6.2:1). axe WCAG 2.1 AA violations went from 55 to 0. Fonts: one variable Inter face, and the unused Barlow 600 is removed.
 
+## v5.4 Friends (phase 4, 17 Dec 2026, built, awaiting owner OK)
+Goal: let friends keep each other going without turning the app into a social feed.
+
+- **What is shared:** only level, streak and sessions this week (with the weekly goal). Never habits, numbers, weight, notes or plans. The same words are used everywhere this is explained.
+- **Opt-in:** sharing is off by default. Sending an invite or joining one turns it on, and both screens say so. Settings has one switch to stop sharing and a Remove for each friend (removes both ways).
+- **Invite links:** each person has one link (`?invite=CODE`). Anyone with it can join that person. "Make a new link" replaces the code and the old one stops working. The code is kept in the browser through sign-in, and the sign-in email link carries it too, so opening the email in a different browser still works. A signed-out visitor sees "A friend invited you" (no name: names are only shown to signed-in people).
+- **Joining:** a new person does setup first, then sees a "Sam invited you" card at the top of Today with Join and No thanks. No pop-up.
+- **Friends board:** a panel under the score column. You first, then friends sorted by sessions this week, then streak. A friend who hasn't opened the app this week shows 0 sessions; one who hasn't been in for two days shows "last in <day>". A friend who stopped sharing shows "Not sharing" with no numbers. No friends yet: a short empty state with Invite a friend.
+- **How it is protected:** friends never read each other's tables. The app writes its own snapshot (`profiles.shared_stats`) while sharing is on; the board comes from a database function that returns only name, sharing and that snapshot for linked friends. Links can only be made through an invite code. Signed-out callers can't use any of it.
+- **Safe rollout:** if the friends SQL hasn't been run, the app hides every friends feature and works as before.
+- Not in this version: leaderboards beyond your own friends, reactions or nudges between friends, friend activity in the coach note.
+
 ## v5.3 instant save, plan and scores (15 Dec 2026, owner approved the three targets)
 Service worker cache `fq-v5.3.0`.
 - **Instant save:** the Save button is gone. Every tap on Done, Rest day, a habit tick, a swap, or today's cell in the habit grid shows straight away and saves in the background. Saves run one at a time in tap order, and each writes the card's latest state. A failed save puts the tick back and says so. A status line ("Tap what you did today. It saves as you go." / "Saving…" / "✓ Saved · +60 XP today") stands in for the button. XP rules are unchanged, except that check-in XP needs at least one thing recorded. A "+5 XP" float appears per habit, and the bigger toast shows for the first check-in and the session. Today patches the page in place so controls never move under a tap. A swap before Done is saved as `session_type` with status `skipped` (no XP), so it survives a reload.

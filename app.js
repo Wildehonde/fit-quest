@@ -258,7 +258,7 @@ function saveSoon(k, undo, save = writeToday) {
       if (V.pending === 1) V.draft = null; // nothing else queued: show exactly what is stored
       toast("Couldn't save that. Check your connection and tap again.");
     }
-    V.pending--; paint();
+    V.pending--; if (!V.pending) syncShared(); paint();
   });
 }
 async function writeToday(k) {
@@ -419,6 +419,7 @@ window.settings = () => {
       <div class="chips">${HABIT_IDEAS.filter(([n]) => !hs.some(h => h.name === n)).map(([n, i]) => `<button type="button" class="chip" onclick="run(async()=>{await insertHabit('${n}','${i}');settings();})">${i} ${n}</button>`).join('')}</div></div>
     <div class="panel"><h3>What you're improving</h3>${ms.map(m => `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ''}</small></span><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
       <form onsubmit="addMetric(event)">${metricFields()}<button class="wide ghost">Add</button></form><p class="muted">Times: type them like 27:45, with unit "time".</p></div>
+    ${friendsSettings()}
     <div class="panel"><h3>Bring over old data</h3><p class="muted">Copy your check-ins, habits, metrics and XP from the old version of Fit Quest.</p>
       ${v4Box()}</div>
     <p class="muted">Signed in as ${esc(user.email)}. <button type="button" class="link" onclick="signOut()">Sign out</button></p>`);
@@ -619,14 +620,14 @@ function habitGrid() {
     ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
 function mainPage() {
-  return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  return `${header()}<main class="grid"><section>${inviteBanner()}${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}${friendsBlock()}</section></main><main class="full">${habitGrid()}</main>`;
 }
 
 /* ---------- sign-in and first setup ---------- */
 function signInPage() {
   if (V.sentTo) return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Check your email</h2><p>We sent a sign-in link to <b>${esc(V.sentTo)}</b>. Open it on this device and you're in.</p><button type="button" class="link" onclick="V.sentTo=null;render()">Use a different email</button></div>`;
   return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Get a little better every week</h2>
-    <p class="muted">Track a few habits, the training days you plan, and the numbers you want to improve. Takes about ten seconds a day.</p>
+    ${pendingInvite() ? '<p class="invnote">A friend invited you. Sign in to join them.</p>' : ''}<p class="muted">Track a few habits, the training days you plan, and the numbers you want to improve. Takes about ten seconds a day.</p>
     <form onsubmit="sendLink(event)"><label>Email<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><button class="wide">Email me a sign-in link</button></form>
     <p class="muted small">No password. Your data is private to you.</p></div>`;
 }
@@ -634,7 +635,7 @@ window.sendLink = ev => {
   ev.preventDefault();
   const email = String(new FormData(ev.target).get('email')).trim();
   run(async () => {
-    const r = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
+    const r = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname + (pendingInvite() ? '?invite=' + encodeURIComponent(pendingInvite()) : '') } }); // the invite survives opening the email in another browser
     if (r.error) throw r.error; V.sentTo = email;
   });
 };
@@ -705,7 +706,9 @@ function render() {
   if (!user) { app.innerHTML = signInPage(); return; }
   if (!D) { app.innerHTML = LOADING; return; }
   const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null;
-  app.innerHTML = needsSetup() ? setupPage() : mainPage();
+  const setup = needsSetup();
+  app.innerHTML = setup ? setupPage() : mainPage();
+  if (!setup) syncShared();
   scrollTo(0, y);
   const s = $('.hscroll'), td = s && s.querySelector('th.is-today');
   if (s) s.scrollLeft = sx != null ? sx : td ? Math.max(0, td.offsetLeft - s.clientWidth / 2) : 0;
@@ -725,7 +728,7 @@ async function boot() {
   if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
 }
 async function refresh() {
-  try { await loadAll(); } catch (e) {
+  try { await loadAll(); await loadFriends(); } catch (e) {
     console.error(e);
     const detail = [e && e.code, e && e.message].filter(Boolean).join(': ');
     $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;

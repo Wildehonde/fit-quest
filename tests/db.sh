@@ -16,7 +16,7 @@ grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 SQL
-psql -h /tmp -p 5499 -U postgres -q -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../supabase/schema.sql"
+for f in schema friends; do psql -h /tmp -p 5499 -U postgres -q -v ON_ERROR_STOP=1 -f "$(dirname "$0")/../supabase/$f.sql"; done
 cat > /tmp/pgrst.conf <<'C'
 db-uri = "postgres://authenticator@/postgres?host=/tmp&port=5499"
 db-schemas = "public"
