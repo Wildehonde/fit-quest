@@ -9,9 +9,9 @@ const U=process.env.FQ_URL||'http://localhost:8787/';
   insert into metrics(user_id,name,unit,better,baseline,target,created_at) values ('${id}','Deadlift','kg','up',100,140,'2026-11-20');`);
  const q=(d,c)=>sql(`select ${c} from checkins where user_id='${id}' and day='${d}'`),xp=()=>+sql(`select xp from profiles where user_id='${id}'`);
  const clock='2026-12-19T08:00:00+02:00'; // Saturday
- let p=await page(b,{user:u,clock});await p.goto(U+'?nosw');await p.waitForSelector('text=Overall score');
+ let p=await page(b,{user:u,clock});await p.goto(U+'?nosw');await p.waitForSelector('.pcard');
  // unlogged number: 0, counts in Results
- assert.match(await p.textContent('.m .s'),/^0log to score/);assert.match(await p.textContent('.parts'),/^0Results/);
+ assert.match(await p.textContent('.m .s'),/^0log to score/);assert.match(await p.textContent('.pc-stats'),/0Deadlift/);
  // past days in This week are buttons; today and future are not
  assert.equal(await p.locator('#week button.day').count(),5);
  await p.screenshot({path:__dirname+'/out/past-week-desktop.png'});
@@ -37,11 +37,11 @@ const U=process.env.FQ_URL||'http://localhost:8787/';
  await p.click('#week button.day:has-text("Fri")');await p.click('#dayed button:has-text("Trained")');await p.waitForSelector("text=Couldn't save that");
  assert.equal(await p.getAttribute('#dayed button:has-text("Trained")','aria-pressed'),'false');await p.unroute('**/rest/v1/checkins**');await p.click('.sheet .x');
  // phone
- const ph=await page(b,{user:u,clock,viewport:{width:390,height:844}});await ph.goto(U+'?nosw');await ph.waitForSelector('text=Overall score');
+ const ph=await page(b,{user:u,clock,viewport:{width:390,height:844}});await ph.goto(U+'?nosw');await ph.waitForSelector('.pcard');
  await ph.locator('#week').scrollIntoViewIfNeeded();await ph.screenshot({path:__dirname+'/out/past-week-phone.png'});
  await ph.click('#week button.day:has-text("Thu")');await ph.waitForSelector('#dayed');await ph.waitForTimeout(300);await ph.screenshot({path:__dirname+'/out/past-day-phone.png'});
  // Monday: yesterday is last week, so a "fix yesterday" link
- const mo=await page(b,{user:u,clock:'2026-12-21T08:00:00+02:00'});await mo.goto(U+'?nosw');await mo.waitForSelector('text=Overall score');
+ const mo=await page(b,{user:u,clock:'2026-12-21T08:00:00+02:00'});await mo.goto(U+'?nosw');await mo.waitForSelector('.pcard');
  await mo.click('#week .fixnote button:has-text("fix yesterday")');await mo.waitForSelector('#dayed h2:has-text("Sun 20 Dec")');
  // morning reminder: offered under the coach note when the browser supports push (service worker on)
  sql(`insert into coach_notes(user_id,day,kind,body) values ('${id}','2026-12-19','morning','Morning Sam. Thursday''s run is in.\n\nGym today, or a 20-minute walk.')`);
