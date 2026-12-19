@@ -22,3 +22,14 @@ coach connector writes them.
 
 Free projects pause after about a week without activity; the daily coach run
 keeps it awake.
+
+## v5.4 update (sign-in code, morning reminders, retention)
+
+1. **SQL Editor:** paste `v5.4.sql` and run it (safe to run twice).
+2. **Authentication → Emails → Magic Link** template: add the code, for example
+   `<p>Your Fit Quest code: <strong>{{ .Token }}</strong></p>` above the link.
+   Under **Authentication → Sign In / Providers → Email**, set **Email OTP Length** to 6.
+3. **Edge Functions → Secrets:** add `VAPID_PUBLIC_KEY` (the `VAPID_PUBLIC` value in
+   `app.js`) and `VAPID_PRIVATE_KEY` (kept outside the repo). Then redeploy
+   `fitquest-coach` with the new `functions/fitquest-coach/index.ts`.
+4. Check it: `select * from fitquest_retention();` in the SQL Editor.
