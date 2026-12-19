@@ -1,10 +1,14 @@
 // New user: sign-in page, setup, check-in, metric log, settings
 const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib');const assert=require('assert');
 (async()=>{const b=await chromium.launch();const U=process.env.FQ_URL||'http://localhost:8787/?nosw';
- let p=await page(b,{});await p.goto(U);await p.waitForSelector('text=Email me a sign-in link');
+ let p=await page(b,{});await p.goto(U);await p.waitForSelector('text=Email me a sign-in code');
  await p.screenshot({path:__dirname+'/out/signin.png'});
- await p.fill('input[name=email]','test@example.com');await p.click('text=Email me a sign-in link');await p.waitForSelector('text=Check your email');
+ await p.fill('input[name=email]','test@example.com');await p.click('text=Email me a sign-in code');await p.waitForSelector('text=Check your email');
  assert.equal(p.otp.email,'test@example.com');console.log('otp ok',p.otp);
+ await p.screenshot({path:__dirname+'/out/signin-code.png'});
+ await p.fill('input[name=code]','111111');await p.click('button:has-text("Sign in")');await p.waitForSelector("text=That code didn't work");
+ await p.fill('input[name=code]','123 456');await p.click('button:has-text("Sign in")');await p.waitForSelector("text=Let's set you up");
+ assert.deepEqual([p.verify.email,p.verify.token,p.verify.type],['test@example.com','123456','email']);console.log('code sign-in ok');
  const u=newUser('new@example.com');p=await page(b,{user:u});await p.goto(U);await p.waitForSelector("text=Let's set you up");
  await p.screenshot({path:__dirname+'/out/setup.png',fullPage:true});
  await p.fill('form input[name=name] >> nth=0','Sam');

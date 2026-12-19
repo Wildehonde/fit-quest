@@ -153,3 +153,20 @@ details.how{margin-top:6px}details.how p{margin:6px 0}details.how summary{cursor
 .inuse{margin-top:10px;background:rgba(46,229,157,.1);border:1px solid rgba(46,229,157,.4);border-radius:12px;padding:12px 14px;font-size:14px}.inuse b{color:var(--good)}.inuse .link{margin-left:6px}
 .optin{display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--text);font-size:14px;cursor:pointer}.optin input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--acc)}
 .ptr{margin:0 0 4px;color:var(--muted);font-size:14px}
+/* v5.4 fix a past day */
+button.day{font:inherit;font-size:12px;color:var(--muted);border:0;min-height:0;cursor:pointer;width:100%}
+button.day:hover{background:#262c42}button.day:focus-visible{outline:2px solid var(--acc2)}
+.fixnote{margin:8px 0 0}.fixnote .link{font-size:13px}
+.dnav{display:flex;align-items:center;gap:10px;margin:-4px 36px 14px 0}.dnav h2{flex:1;margin:0;text-align:center;font-size:20px}.dnav h2 small{display:block;font:500 12px Inter,sans-serif;color:var(--muted);margin-top:2px}
+.dnav .sm{min-width:44px}
+.dopts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}.dopts .pill{font-size:15px;min-height:48px;border-radius:12px;justify-content:center;display:inline-flex;align-items:center;gap:8px}
+.dlbl{margin:14px 0 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.chip.on{border-color:var(--good);color:var(--good)}
+#dayed .tstatus{margin:6px 0}
+@media (max-width:820px){button.day{font-size:11px}}
+/* v5.4 sign-in code */
+input.code{font:800 28px var(--cond);letter-spacing:.3em;text-align:center}
+/* v5.4 morning reminder */
+.pushask{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.pushask span{flex:1 1 220px}.pushask .sm{min-height:36px}
+.pushbox p{margin:0 0 10px}

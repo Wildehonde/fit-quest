@@ -81,6 +81,7 @@ async function loadAll() {
   }
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the coach writes in the person's own morning
   if (tz && profile.timezone !== tz) { const r = await sb.from('profiles').update({ timezone: tz }).eq('user_id', user.id); if (!r.error) profile.timezone = tz; }
+  V.loadedAt = Date.now();
   D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data };
   V.draft = null;
 }
@@ -156,8 +157,9 @@ function consistency(asOf = today()) {
   return slots ? hit / slots * 100 : null;
 }
 function scores(asOf = today()) {
-  const ms = D.metrics.filter(m => m.active).map(m => metricState(m, asOf)).filter(m => m.scored);
-  const res = ms.length ? ms.reduce((a, m) => a + metricScore(m), 0) / ms.length : null;
+  // A number not logged yet scores 0 until its first log (owner's call, 19 Dec 2026): logging it is the quickest win.
+  const ms = D.metrics.filter(m => m.active && (m.created_at || '').slice(0, 10) <= asOf).map(m => metricState(m, asOf));
+  const res = ms.length ? ms.reduce((a, m) => a + (m.scored ? metricScore(m) : 0), 0) / ms.length : null;
   const con = consistency(asOf);
   const overall = res == null ? con : con == null ? res : 0.7 * res + 0.3 * con;
   return { res, con, overall };
@@ -235,6 +237,7 @@ function morph(a, b) {
   morphKids(a, b.childNodes);
 }
 function paint() {
+  paintDay();
   const app = $('#app');
   if (!user || !D || needsSetup() || !app.querySelector('.today')) return render();
   const tpl = document.createElement('template'); tpl.innerHTML = mainPage();
@@ -279,6 +282,49 @@ window.pickSession = s => {
   t.session = s; if (t.status === 'rest') t.status = null; closeModal();
   saveSoon('swap', () => { if (t.session === s) Object.assign(t, was); });
 };
+
+/* ---------- fix a past day: trained, rest or not logged, its session and its habits. No XP for past days. ---------- */
+const EDIT_BACK = 14; // two weeks back: enough to catch up after a few missed days
+const editableDay = d => d < today() && d >= addDays(today(), -EDIT_BACK);
+const dayRow = d => D.checkins[d] || { status: 'skipped', session_type: null, habit_ids: [], xp_granted: {} };
+window.openDay = d => { if (!editableDay(d)) return; V.dayOpen = d; openModal(`<div id="dayed">${dayBody()}</div>`); };
+function dayBody() {
+  const d = V.dayOpen, r = dayRow(d), st = answered(r) ? r.status : null, on = new Set(r.habit_ids || []);
+  const ago = Math.round((dateOf(today()) - dateOf(d)) / 864e5), when = ago === 1 ? 'Yesterday' : `${ago} days ago`;
+  const plan = plannedOn(d), sess = r.session_type || (plan && plan !== 'Rest' ? plan : null);
+  const opt = (k, label, pressed) => `<button type="button" class="pill${k === 'trained' ? ' do' : ''}${pressed ? ' on' : ''}" data-k="d:${k}" aria-pressed="${pressed}" onclick="dayStatus(${k ? `'${k}'` : 'null'})">${label}</button>`;
+  const hs = D.habits.filter(h => habitActiveOn(h, d));
+  const status = V.pending ? '<span class="spin" aria-hidden="true"></span><span>Saving…</span>' : D.checkins[d] ? '<span class="ok" aria-hidden="true">✓</span><span>Saved</span>' : '<span>Tap what happened. It saves as you go.</span>';
+  return `<div class="dnav"><button type="button" class="ghost sm" onclick="stepDay(-1)" aria-label="Day before"${editableDay(addDays(d, -1)) ? '' : ' disabled'}>‹</button>
+      <h2>${niceDate(d)}<small>${when}${plan ? ` · planned: ${esc(plan)}` : ''}</small></h2>
+      <button type="button" class="ghost sm" onclick="stepDay(1)" aria-label="Day after"${editableDay(addDays(d, 1)) ? '' : ' disabled'}>›</button></div>
+    <div class="dopts">${opt('trained', '<span class="tick' + (st === 'trained' ? ' on' : '') + '" aria-hidden="true">✓</span>Trained', st === 'trained')}${opt('rest', '☾ Rest', st === 'rest')}${opt('', 'Not logged', !st)}</div>
+    ${st === 'trained' ? `<p class="dlbl">Session</p><div class="chips">${SESSIONS.map(s => `<button type="button" class="chip${s === sess ? ' on' : ''}" aria-pressed="${s === sess}" onclick="daySession('${s}')">${SESSION_ICON[s]} ${s}</button>`).join('')}</div>` : ''}
+    ${hs.length ? `<p class="dlbl">Habits</p>${hs.map(h => `<button type="button" class="item" data-k="dh:${h.id}" onclick="dayHabit('${h.id}')" aria-pressed="${on.has(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${on.has(h.id) ? 'on' : ''}" aria-hidden="true">✓</span></button>`).join('')}` : ''}
+    <p class="tstatus${D.checkins[d] && !V.pending ? ' done' : ''}" role="status">${status}</p>
+    <p class="muted small">Past days count toward your streak, week and score. XP is only for logging on the day.</p>
+    <button type="button" class="wide" onclick="closeModal()">Done</button>`;
+}
+function paintDay() {
+  const box = $('#dayed'); if (!box) return;
+  const t = document.createElement('template'); t.innerHTML = dayBody(); morphKids(box, t.content.childNodes);
+}
+window.stepDay = n => { const d = addDays(V.dayOpen, n); if (!editableDay(d)) return; V.dayOpen = d; const box = $('#dayed'); box.innerHTML = dayBody(); };
+function dayEdit(patch) {
+  const d = V.dayOpen, before = D.checkins[d];
+  D.checkins[d] = { ...dayRow(d), day: d, ...patch };
+  saveSoon(null, () => { if (before) D.checkins[d] = before; else delete D.checkins[d]; }, async () => {
+    const r = D.checkins[d]; // the latest state of that day, so queued taps are never lost
+    await saveCheckin(d, { status: r.status, session_type: r.session_type, habit_ids: r.habit_ids });
+  });
+}
+window.dayStatus = s => {
+  const d = V.dayOpen, r = dayRow(d), plan = plannedOn(d);
+  if (s === 'trained') dayEdit({ status: 'trained', session_type: r.session_type || (plan && plan !== 'Rest' ? plan : 'Gym') });
+  else dayEdit({ status: s || 'skipped', session_type: null });
+};
+window.daySession = s => dayEdit({ status: 'trained', session_type: s });
+window.dayHabit = id => { const ids = new Set(dayRow(V.dayOpen).habit_ids || []); ids.has(id) ? ids.delete(id) : ids.add(id); dayEdit({ habit_ids: [...ids] }); };
 
 /* ---------- habit grid ---------- */
 window.gridTick = (day, id, on) => {
@@ -403,7 +449,7 @@ window.saveProfile = ev => {
   const f = new FormData(ev.target), patch = { display_name: String(f.get('name')).trim(), weekly_goal: clamp(+f.get('goal') || 4, 1, 7), updated_at: new Date().toISOString() };
   run(async () => { const r = await sb.from('profiles').update(patch).eq('user_id', user.id); if (r.error) throw r.error; Object.assign(D.profile, patch); closeModal(); toast('Saved'); });
 };
-window.signOut = async () => { await sb.auth.signOut(); location.reload(); };
+window.signOut = async () => { await dropPushSub().catch(() => {}); await sb.auth.signOut(); location.reload(); };
 const metricFields = () => `<input name="name" placeholder="Name, e.g. Body weight" required>
   <div class="row"><input name="unit" placeholder="Unit: kg, reps, time…"><select name="better" aria-label="Which way is better"><option value="up">Higher is better</option><option value="down">Lower is better</option></select></div>
   <div class="row"><input name="baseline" placeholder="Starting value" required inputmode="decimal"><input name="target" placeholder="Target (optional)" inputmode="decimal"></div>`;
@@ -414,6 +460,7 @@ window.settings = () => {
       <label>Name<input name="name" value="${esc(D.profile.display_name)}" placeholder="Athlete"></label>
       <label>Training sessions per week<input name="goal" type="number" min="1" max="7" value="${weeklyGoal()}"></label>
       <button class="wide">Save</button></form>
+    ${pushBox()}
     <div class="panel"><h3>Habits</h3>${hs.map(h => `<div class="srow"><span>${esc(h.icon)} ${esc(h.name)}</span><button type="button" class="link" onclick="dropHabit('${h.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">No habits yet.</p>'}
       <form onsubmit="addHabit(event)" class="row"><input name="icon" placeholder="✅" maxlength="4" style="max-width:64px"><input name="name" placeholder="New habit" required><button class="sm">Add</button></form>
       <div class="chips">${HABIT_IDEAS.filter(([n]) => !hs.some(h => h.name === n)).map(([n, i]) => `<button type="button" class="chip" onclick="run(async()=>{await insertHabit('${n}','${i}');settings();})">${i} ${n}</button>`).join('')}</div></div>
@@ -424,9 +471,61 @@ window.settings = () => {
     <p class="muted">Signed in as ${esc(user.email)}. <button type="button" class="link" onclick="signOut()">Sign out</button></p>`);
 };
 
+/* ---------- morning reminder: web push from the coach, tapping it opens Today ---------- */
+const VAPID_PUBLIC = 'BDcXSMAHwFC37BpN551DRAizYk5LXCDnSmIh_l7xdNdJNAclCsRXgfD9LeBcdeWUh4Wgn6pWVbGwH9jmCGpwqho'; // public half; the private half is a Supabase secret
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !location.search.includes('nosw');
+async function checkPush() { // V.push: on | off | denied | install (iPhone, not opened from the Home Screen) | none
+  let st = 'none';
+  if (pushSupported()) {
+    const reg = await navigator.serviceWorker.getRegistration().catch(() => null), sub = reg && await reg.pushManager.getSubscription().catch(() => null);
+    st = sub ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off';
+  } else if (isIOS && !standalone()) st = 'install';
+  if (st !== V.push) { V.push = st; if ($('#app .today')) paint(); }
+}
+const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+window.pushOn = () => run(async () => {
+  const perm = await Notification.requestPermission(); // first await, so it still counts as the tap
+  if (perm !== 'granted') { V.push = perm === 'denied' ? 'denied' : 'off'; toast(perm === 'denied' ? 'Notifications are blocked for Fit Quest. Allow them in your browser or phone settings.' : 'No problem. You can turn reminders on in Settings.'); return; }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
+  const j = sub.toJSON();
+  const r = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, user_id: user.id, p256dh: j.keys.p256dh, auth: j.keys.auth, device: navigator.userAgent.slice(0, 200) });
+  if (r.error) { await sub.unsubscribe(); throw r.error; }
+  V.push = 'on'; localStorage.setItem('fq-push-ask', 'done');
+  toast("Reminders on. Your coach's note arrives here each morning.");
+  if ($('.sheet .pushbox')) settings();
+});
+async function dropPushSub() {
+  const reg = pushSupported() && await navigator.serviceWorker.getRegistration().catch(() => null), sub = reg && await reg.pushManager.getSubscription().catch(() => null);
+  if (!sub) return;
+  await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+window.pushOff = () => run(async () => { await dropPushSub(); V.push = 'off'; toast('Reminders off on this device'); settings(); });
+window.pushLater = () => { localStorage.setItem('fq-push-ask', 'later:' + today()); paint(); };
+function pushAsk() { // one line under the coach note until it is on, or put off for a week
+  const later = (localStorage.getItem('fq-push-ask') || '').split(':');
+  if (later[0] === 'done' || (later[0] === 'later' && later[1] > addDays(today(), -7))) return '';
+  if (V.push === 'off') return `<div class="pushask"><span>🔔 Get this note as a notification each morning. Tap it and you're straight into today.</span><button type="button" class="sm" onclick="pushOn()">Turn on</button><button type="button" class="link" onclick="pushLater()">Not now</button></div>`;
+  if (V.push === 'install') return `<div class="pushask"><span>🔔 Want this note as a morning notification? Add Fit Quest to your Home Screen: tap Share, then <b>Add to Home Screen</b>, and open it from there.</span><button type="button" class="link" onclick="pushLater()">Not now</button></div>`;
+  return '';
+}
+function pushBox() {
+  const body = {
+    on: '<p>On for this device. Your coach\'s morning note arrives as a notification; tap it to open Today.</p><button type="button" class="wide ghost" onclick="pushOff()">Turn off on this device</button>',
+    off: '<p class="muted">Get your coach\'s morning note as a notification on this device. Tap it to open Today.</p><button type="button" class="wide" onclick="pushOn()">Turn on reminders</button>',
+    denied: '<p class="muted">Notifications are blocked for Fit Quest on this device. Allow them in your browser or phone settings, then come back here.</p>',
+    install: '<p class="muted">On iPhone, reminders work once Fit Quest is on your Home Screen. In Safari tap Share, then <b>Add to Home Screen</b>. Open it from there and turn reminders on.</p>',
+    none: '<p class="muted">This browser can\'t show reminders.</p>',
+  }[V.push || 'none'];
+  return `<div class="panel pushbox"><h3>Morning reminder</h3>${body}</div>`;
+}
+
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
-window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; };
+window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; V.dayOpen = null; };
 function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst">🏆</div><h2>${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); }
 
 /* ---------- charts ---------- */
@@ -458,8 +557,8 @@ function header() {
 }
 function coachNote() {
   const n = D.notes.find(x => x.kind === 'morning' && x.day >= addDays(today(), -1));
-  if (!n) return `<section class="panel coach"><h3>From your coach</h3><p class="muted">Your coach starts soon. Each morning a short note about your day will land here.</p></section>`;
-  return `<section class="panel coach"><h3>From your coach <small>${niceDate(n.day)}</small></h3>${n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}<div class="tag">Written by Claude from your last 7 days</div>${coachPlanLink()}</section>`;
+  if (!n) return `<section class="panel coach"><h3>From your coach</h3><p class="muted">Your coach starts soon. Each morning a short note about your day will land here.</p>${pushAsk()}</section>`;
+  return `<section class="panel coach"><h3>From your coach <small>${niceDate(n.day)}</small></h3>${n.body.split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}<div class="tag">Written by Claude from your last 7 days</div>${coachPlanLink()}${pushAsk()}</section>`;
 }
 function coachPlanLink() { // the coach's plan sits in Weekly recap, often below the fold: point to it from the note
   const ws = weekStart(today()), sug = !planFor(ws) && D.plans.find(p => p.status === 'suggested' && p.week_start === ws);
@@ -509,11 +608,13 @@ function weekBlock() {
       else if (c.before) { cl = 'before'; mark = ''; label = ''; }
     } else { if (plan === 'Rest') { cl = 'rest planned'; mark = '☾'; } else if (plan) mark = SESSION_ICON[plan] || '•'; if (sp) cl += ' sug'; }
     if (d === today()) cl += ' today';
-    return `<div class="day ${cl}">${d === today() ? 'Today' : DAY3[i]}<b>${mark}</b><span>${esc(label)}</span></div>`;
+    const inner = `${d === today() ? 'Today' : DAY3[i]}<b>${mark}</b><span>${esc(label)}</span>`;
+    return editableDay(d) ? `<button type="button" class="day fix ${cl}" onclick="openDay('${d}')" aria-label="${DAYFULL[i]}: ${esc(label || 'not logged')}. Change">${inner}</button>` : `<div class="day ${cl}">${inner}</div>`;
   }).join('');
   const foot = sp ? '<p class="muted sugnote">Dashed days are your coach\'s suggestion. Use or change it in Weekly recap.</p>'
     : `<button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Change plan' : 'Plan this week'}</button>`;
-  return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p)}<div class="week">${days}</div>${foot}</section>`;
+  const fix = `<p class="muted fixnote">Forgot a day? Tap it to change it${today() === ws ? ', or <button type="button" class="link" onclick="openDay(\'' + addDays(today(), -1) + '\')">fix yesterday</button>' : ''}.</p>`;
+  return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p)}<div class="week">${days}</div>${foot}${fix}</section>`;
 }
 const SESS_WORD = { Gym: 'gym session', Sport: 'sport session', Mobility: 'mobility session', Other: 'session' };
 // What moved the score since 7 days ago: the part that moved most, with the facts behind it.
@@ -534,7 +635,7 @@ function scoreWhy(s, last) {
     return `${head}: last week ${n} of ${weeklyGoal()} sessions${slots ? `, ${Math.round(hit / slots * 100)}% of habits ticked` : ''}`;
   }
   const ago = addDays(T, -7), ms = D.metrics.filter(m => m.active).map(m => [metricState(m), metricState(m, ago)]).filter(([a]) => a.scored);
-  const ch = ([a, b]) => Math.abs(metricScore(a) - (b.scored ? metricScore(b) : 50)), [a, b] = ms.sort((x, y) => ch(y) - ch(x))[0] || [];
+  const ch = ([a, b]) => Math.abs(metricScore(a) - (b.scored ? metricScore(b) : 0)), [a, b] = ms.sort((x, y) => ch(y) - ch(x))[0] || [];
   if (!a) return head;
   return `${head}: ${esc(a.name)} ${b.scored ? `${fmtVal(a, b.current)} → ${fmtVal(a, a.current)}` : 'scored for the first time'}`;
 }
@@ -560,7 +661,7 @@ function nextAction(s) {
 function scoreBlock() {
   const s = scores(), last = scores(addDays(today(), -7));
   const dv = s.overall != null && last.overall != null ? Math.round(s.overall) - Math.round(last.overall) : null;
-  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Overall is 70% Results and 30% Consistency.</p><p class="muted"><b>Results</b> scores each number you log. With a target: 50 where you started, 90 when you reach the target, up to 100 beyond it. Without a target it follows your % change (10% better is 73) and stops at 90. Numbers you haven't logged yet don't count.</p><p class="muted"><b>Consistency</b> is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
+  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Overall is 70% Results and 30% Consistency.</p><p class="muted"><b>Results</b> scores each number you log. With a target: 50 where you started, 90 when you reach the target, up to 100 beyond it. Without a target it follows your % change (10% better is 73) and stops at 90. A number you haven't logged yet scores 0 until its first log.</p><p class="muted"><b>Consistency</b> is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
   if (s.overall == null) return `<section class="panel"><h3>Overall score</h3><div class="empty sempty"><div class="ring" aria-hidden="true">0–100</div><p><b>No score yet</b>Save today or log a number and your first score appears here.</p></div>${how}</section>`;
   const part = (v, label, sub) => `<div><b>${v == null ? '–' : Math.round(v)}</b>${label} <small>${sub}</small><div class="bar gbar"><i style="width:${v == null ? 0 : Math.round(v)}%"></i></div></div>`;
   const why = dv ? scoreWhy(s, last) : '', next = nextAction(s);
@@ -577,7 +678,7 @@ function metricsBlock() {
     return `<div class="m"><div><b>${esc(m.name)}</b><small${m.scored ? ` class="${d.cl}"` : ''}>${m.scored ? `${d.arrow} since start` : `Started at ${fmtVal(m, m.baseline)}`}</small></div>
       <div><b>${fmtVal(m, m.scored ? m.current : m.baseline)}</b><small>${!m.scored ? aim : better(m, m.best, m.current) ? `best ${fmtVal(m, m.best)}` : 'best so far'}</small></div>
       <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small>No target · ${m.scored && metricScore(m) >= 89.5 ? 'set one to score above 90' : aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g}</small>`}</div></div>
-      <div class="s${m.scored ? '' : ' un'}" title="${m.scored ? `Score out of 100. ${tp != null ? '50 where you started, 90 at your target, up to 100 beyond it.' : 'Follows your % change from the start and stops at 90 until you set a target.'}` : 'Not scored yet: log a value to score it.'}">${m.scored ? Math.round(metricScore(m)) : '–'}<small>${m.scored ? 'score' : 'log to score'}</small></div>
+      <div class="s${m.scored ? '' : ' un'}" title="${m.scored ? `Score out of 100. ${tp != null ? '50 where you started, 90 at your target, up to 100 beyond it.' : 'Follows your % change from the start and stops at 90 until you set a target.'}` : 'Scores 0 until you log it for the first time.'}">${m.scored ? Math.round(metricScore(m)) : '0'}<small>${m.scored ? 'score' : 'log to score'}</small></div>
       <button type="button" class="pill"${open ? '' : ` title="Log a new ${esc(m.name.toLowerCase())}"`} onclick="logMetric('${m.id}')">${open ? 'Cancel' : `Log${u ? ' ' + esc(u) : ''}`}</button>
       ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><label class="lin"><input id="log-${m.id}" aria-label="New ${esc(m.name.toLowerCase())}${u && !isTime(m) ? ' in ' + esc(u) : ''}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value'}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}" autocomplete="off" oninput="previewMetric('${m.id}')">${u && !isTime(m) ? `<span>${esc(u)}</span>` : ''}</label><button class="sm">Save</button><small class="prev" id="prev-${m.id}" aria-live="polite">For today, ${niceDate(today())} · now ${fmtVal(m, m.current)}</small></form>` : ''}</div>`;
   }).join('');
@@ -624,19 +725,32 @@ function mainPage() {
 
 /* ---------- sign-in and first setup ---------- */
 function signInPage() {
-  if (V.sentTo) return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Check your email</h2><p>We sent a sign-in link to <b>${esc(V.sentTo)}</b>. Open it on this device and you're in.</p><button type="button" class="link" onclick="V.sentTo=null;render()">Use a different email</button></div>`;
+  if (V.sentTo) return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Check your email</h2><p>We sent a sign-in code to <b>${esc(V.sentTo)}</b>. Type it here.</p>
+    <form onsubmit="verifyCode(event)"><label>Code from the email<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" maxlength="12" required autofocus placeholder="123456"></label><button class="wide">Sign in</button></form>
+    <p class="muted small">On a computer you can also click the link in the email.</p>
+    <p><button type="button" class="link" onclick="V.sentTo=null;render()">Use a different email</button> · <button type="button" class="link" onclick="resendCode()">Send a new code</button></p></div>`;
   return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Get a little better every week</h2>
     <p class="muted">Track a few habits, the training days you plan, and the numbers you want to improve. Takes about ten seconds a day.</p>
-    <form onsubmit="sendLink(event)"><label>Email<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><button class="wide">Email me a sign-in link</button></form>
+    <form onsubmit="sendLink(event)"><label>Email<input name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label><button class="wide">Email me a sign-in code</button></form>
     <p class="muted small">No password. Your data is private to you.</p></div>`;
 }
+const sendCode = email => sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
 window.sendLink = ev => {
   ev.preventDefault();
   const email = String(new FormData(ev.target).get('email')).trim();
-  run(async () => {
-    const r = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-    if (r.error) throw r.error; V.sentTo = email;
-  });
+  run(async () => { const r = await sendCode(email); if (r.error) throw r.error; V.sentTo = email; });
+};
+window.resendCode = () => run(async () => { const r = await sendCode(V.sentTo); if (r.error) throw r.error; toast('New code sent. Use the newest email.'); });
+// The code works inside a home-screen app, where an emailed link would open in the browser instead.
+window.verifyCode = async ev => {
+  ev.preventDefault();
+  if (V.busy) return; V.busy = true;
+  const token = String(new FormData(ev.target).get('code')).replace(/\D/g, ''), btn = ev.target.querySelector('button');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  const r = await sb.auth.verifyOtp({ email: V.sentTo, token, type: 'email' }).catch(e => ({ error: e }));
+  V.busy = false;
+  if (r.error) { btn.disabled = false; btn.textContent = 'Sign in'; toast(/expired|invalid/i.test(r.error.message || '') ? "That code didn't work. Check it, or send a new one." : 'Could not sign in. Check your connection and try again.'); return; }
+  V.sentTo = null; // onAuthStateChange loads the data
 };
 const v4Box = () => `${v4Available() ? '<button type="button" class="wide ghost" onclick="importV4FromBrowser()">Bring over my data from this browser</button>' : ''}<label class="filebtn">Choose an exported file (.json)<input type="file" accept="application/json,.json" onchange="importV4FromFile(this.files[0])"></label>`;
 const needsSetup = () => !D.habits.length && !D.metrics.length && !Object.keys(D.checkins).length;
@@ -724,15 +838,21 @@ async function boot() {
   if (user) await refresh();
   if (location.hash.includes('access_token')) history.replaceState(null, '', location.pathname);
 }
-async function refresh() {
+async function refresh(quiet) {
   try { await loadAll(); } catch (e) {
     console.error(e);
+    if (quiet) return; // a background reload keeps what is on screen
     const detail = [e && e.code, e && e.message].filter(Boolean).join(': ');
     $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
     return;
   }
-  render();
+  render(); checkPush();
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D && V.draft && V.draft.day !== today()) { V.draft = null; render(); } });
+// Coming back to an app left open (a phone keeps it for days): reload so a new day and the new coach note show.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !D) return;
+  if (V.draft && V.draft.day !== today()) { V.draft = null; render(); }
+  if (Date.now() - (V.loadedAt || 0) > 5 * 60e3 && !V.pending && !V.busy && !V.logging && $('#modal').hidden) refresh(true);
+});
 if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');
 boot();
