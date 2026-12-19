@@ -478,7 +478,9 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || nav
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !location.search.includes('nosw');
 async function checkPush() { // V.push: on | off | denied | install (iPhone, not opened from the Home Screen) | none
   let st = 'none';
-  if (pushSupported()) {
+  if (V.pushReady === undefined) { const r = await sb.from('push_subscriptions').select('endpoint').limit(1); V.pushReady = !r.error; } // hidden until the v5.4 SQL has run
+  if (!V.pushReady) st = 'none';
+  else if (pushSupported()) {
     const reg = await navigator.serviceWorker.getRegistration().catch(() => null), sub = reg && await reg.pushManager.getSubscription().catch(() => null);
     st = sub ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off';
   } else if (isIOS && !standalone()) st = 'install';
@@ -518,7 +520,7 @@ function pushBox() {
     off: '<p class="muted">Get your coach\'s morning note as a notification on this device. Tap it to open Today.</p><button type="button" class="wide" onclick="pushOn()">Turn on reminders</button>',
     denied: '<p class="muted">Notifications are blocked for Fit Quest on this device. Allow them in your browser or phone settings, then come back here.</p>',
     install: '<p class="muted">On iPhone, reminders work once Fit Quest is on your Home Screen. In Safari tap Share, then <b>Add to Home Screen</b>. Open it from there and turn reminders on.</p>',
-    none: '<p class="muted">This browser can\'t show reminders.</p>',
+    none: V.pushReady === false ? '<p class="muted">Coming soon.</p>' : '<p class="muted">This browser can\'t show reminders.</p>',
   }[V.push || 'none'];
   return `<div class="panel pushbox"><h3>Morning reminder</h3>${body}</div>`;
 }
@@ -727,7 +729,7 @@ function mainPage() {
 function signInPage() {
   if (V.sentTo) return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Check your email</h2><p>We sent a sign-in code to <b>${esc(V.sentTo)}</b>. Type it here.</p>
     <form onsubmit="verifyCode(event)"><label>Code from the email<input name="code" class="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" maxlength="12" required autofocus placeholder="123456"></label><button class="wide">Sign in</button></form>
-    <p class="muted small">On a computer you can also click the link in the email.</p>
+    <p class="muted small">Or open the link in the email on this device.</p>
     <p><button type="button" class="link" onclick="V.sentTo=null;render()">Use a different email</button> · <button type="button" class="link" onclick="resendCode()">Send a new code</button></p></div>`;
   return `<div class="auth panel"><div class="brand">FIT<span>QUEST</span></div><h2>Get a little better every week</h2>
     <p class="muted">Track a few habits, the training days you plan, and the numbers you want to improve. Takes about ten seconds a day.</p>
