@@ -37,7 +37,7 @@ const U=process.env.FQ_URL||'http://localhost:8787/';
  await p.click('#week button.day:has-text("Fri")');await p.click('#dayed button:has-text("Trained")');await p.waitForSelector("text=Couldn't save that");
  assert.equal(await p.getAttribute('#dayed button:has-text("Trained")','aria-pressed'),'false');await p.unroute('**/rest/v1/checkins**');await p.click('.sheet .x');
  // phone
- const ph=await page(b,{user:u,clock,viewport:{width:390,height:844}});await ph.goto(U+'?nosw');await ph.waitForSelector('.pcard');
+ const ph=await page(b,{user:u,clock,viewport:{width:390,height:844}});await ph.goto(U+'?nosw');await ph.waitForSelector('section.today');
  await ph.locator('#week').scrollIntoViewIfNeeded();await ph.screenshot({path:__dirname+'/out/past-week-phone.png'});
  await ph.click('#week button.day:has-text("Thu")');await ph.waitForSelector('#dayed');await ph.waitForTimeout(300);await ph.screenshot({path:__dirname+'/out/past-day-phone.png'});
  // Monday: yesterday is last week, so a "fix yesterday" link
