@@ -89,6 +89,12 @@ Real data showed scores nobody could trust: Push-ups 20 to 31 scored 100 with 9 
 - Effect on the seeded users: returning 73 to 69 (Results 73 to 69), long 75 to 72 (Results 77 to 73). Consistency unchanged.
 - The Overall card now says what moved it this week (the part that moved most, with last week's sessions and habit rate, or the metric that changed most) and one next step. A points effect is shown only when computed by re-scoring with that change ("+1 consistency"); otherwise it points at an unlogged or stale (7+ days) metric with no claimed effect.
 
+## v5.5.1 edit a goal (20 Dec 2026)
+Service worker cache `fq-v5.5.1`. Before this a number you were improving could only be added or stopped, so a target missed at setup could never be set.
+- Settings > What you're improving: each row has **Edit**, which opens name, unit, which way is better, start and target in place. Empty target means none. Logged numbers are kept.
+- Today card: a metric with no target shows **Set a target**; one with a target shows **Change** next to "x to go". Both open that edit with the target field focused.
+- A target must be a number on the better side of the start (below it when lower is better), on add and on edit; otherwise it would never score.
+
 ## v5.5 game round (20 Dec 2026, owner approved the mockups)
 Service worker cache `fq-v5.5.0`. Mockups: project files `v55-mockups/` (dark) and `v55-mockups/light/` (as shipped).
 - **Layout (owner):** Today (session and habit ticks) is the first block when you land, on phone and desktop; the coach note sits below it.

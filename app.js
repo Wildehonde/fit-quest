@@ -62,7 +62,7 @@ const stageName = lvl => STAGES.filter(([l]) => lvl >= l).pop()[1];
 /* ---------- state ---------- */
 let user = null;
 let D = null;          // { profile, habits, checkins: {day: row}, metrics, entries, plans, notes }
-const V = { month: null, draft: null, logging: null, busy: false, sentTo: null };
+const V = { month: null, draft: null, logging: null, busy: false, sentTo: null, editMetric: null };
 
 async function loadAll() {
   const q = t => sb.from(t).select('*').retry(false); // fail fast: the error box offers a retry
@@ -476,7 +476,34 @@ window.addMetric = ev => {
   ev.preventDefault();
   const f = new FormData(ev.target), m = { name: String(f.get('name')).trim(), unit: String(f.get('unit')).trim(), better: f.get('better') };
   if (!m.name || !Number.isFinite(parseVal(m, f.get('baseline')))) { toast('Give it a name and a starting value'); return; }
+  const bad = targetProblem(m, f); if (bad) { toast(bad); return; }
   run(async () => { await addMetricRow(m, f); settings(); });
+};
+// A target must be a valid number on the better side of the start, or it would never score.
+function targetProblem(m, f) {
+  const tv = String(f.get('target') || '').trim(); if (!tv) return null;
+  const t = parseVal(m, tv), b = parseVal(m, f.get('baseline'));
+  if (!Number.isFinite(t)) return isTime(m) ? 'Type the target like 27:45' : 'The target needs to be a number';
+  if (m.better === 'down' ? !(t < b) : !(t > b)) return `With ${m.better === 'down' ? 'lower' : 'higher'} is better, the target has to be ${m.better === 'down' ? 'below' : 'above'} the starting value`;
+  return null;
+}
+const rawVal = (m, v) => v == null || !Number.isFinite(+v) ? '' : isTime(m) ? fmtTime(+v) : String(Math.round(+v * 100) / 100);
+window.editMetric = (id, focus) => {
+  V.editMetric = id; settings();
+  const f = id && $(`#medit-${id}`); if (!f) return;
+  f.scrollIntoView({ block: 'center' }); (f[focus] || f.name).focus();
+};
+window.saveMetricEdit = (ev, id) => {
+  ev.preventDefault();
+  const f = new FormData(ev.target), m = { name: String(f.get('name')).trim(), unit: String(f.get('unit')).trim(), better: f.get('better') };
+  const base = parseVal(m, f.get('baseline'));
+  if (!m.name || !Number.isFinite(base)) { toast('Give it a name and a starting value'); return; }
+  const bad = targetProblem(m, f); if (bad) { toast(bad); return; }
+  const tv = String(f.get('target')).trim(), patch = { ...m, baseline: base, target: tv ? parseVal(m, tv) : null };
+  run(async () => {
+    const r = await sb.from('metrics').update(patch).eq('id', id); if (r.error) throw r.error;
+    Object.assign(D.metrics.find(x => x.id === id), patch); V.editMetric = null; settings(); toast('Saved');
+  });
 };
 window.dropMetric = id => run(async () => {
   const r = await sb.from('metrics').update({ active: false }).eq('id', id); if (r.error) throw r.error;
@@ -488,10 +515,11 @@ window.saveProfile = ev => {
   run(async () => { const r = await sb.from('profiles').update(patch).eq('user_id', user.id); if (r.error) throw r.error; Object.assign(D.profile, patch); closeModal(); toast('Saved'); });
 };
 window.signOut = async () => { await dropPushSub().catch(() => {}); await sb.auth.signOut(); location.reload(); };
-const metricFields = () => `<input name="name" placeholder="Name, e.g. Body weight" required>
-  <div class="row"><input name="unit" placeholder="Unit: kg, reps, time…"><select name="better" aria-label="Which way is better"><option value="up">Higher is better</option><option value="down">Lower is better</option></select></div>
-  <div class="row"><input name="baseline" placeholder="Starting value" required inputmode="decimal"><input name="target" placeholder="Target (optional)" inputmode="decimal"></div>`;
+const metricFields = (m = {}) => { const v = x => x == null || x === '' ? '' : ` value="${esc(x)}"`, lab = (t, html) => m.id ? `<label>${t}${html}</label>` : html; return `${lab('Name', `<input name="name" placeholder="Name, e.g. Body weight" required${v(m.name)}>`)}
+  <div class="row">${lab('Unit', `<input name="unit" placeholder="Unit: kg, reps, time…"${v(m.unit)}>`)}${lab('Which way', `<select name="better" aria-label="Which way is better"><option value="up">Higher is better</option><option value="down"${m.better === 'down' ? ' selected' : ''}>Lower is better</option></select>`)}</div>
+  <div class="row">${lab('Start', `<input name="baseline" placeholder="Starting value" required inputmode="decimal"${v(m.id ? rawVal(m, m.baseline) : '')}>`)}${lab('Target', `<input name="target" placeholder="Target (optional)" inputmode="decimal"${v(m.id ? rawVal(m, m.target) : '')}>`)}</div>`; };
 window.settings = () => {
+  if (V.editMetric && !D.metrics.some(m => m.id === V.editMetric && m.active)) V.editMetric = null;
   const hs = activeHabits(), ms = D.metrics.filter(m => m.active);
   openModal(`<h2>Settings</h2>
     <form class="panel" onsubmit="saveProfile(event)"><h3>You</h3>
@@ -504,7 +532,8 @@ window.settings = () => {
       ${slotInfo().free ? `<form onsubmit="addHabit(event)" class="row"><input name="icon" placeholder="✅" maxlength="4" style="max-width:64px"><input name="name" placeholder="New habit" required><button class="sm">Add</button></form>
       <div class="chips">${HABIT_IDEAS.filter(([n]) => !hs.some(h => h.name === n)).map(([n, i]) => `<button type="button" class="chip" onclick="run(async()=>{await insertHabit('${n}','${i}');settings();})">${i} ${n}</button>`).join('')}</div>`
         : `<p class="muted">All slots full. Earn slot ${slotInfo().slots + 1} by doing every habit on ${SLOT_DAYS} days in a week${slotInfo().max ? '' : ''}. Or stop tracking one to swap it.</p>`}</div>
-    <div class="panel"><h3>What you're improving</h3>${ms.map(m => `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ''}</small></span><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
+    <div class="panel"><h3>What you're improving</h3>${ms.map(m => V.editMetric === m.id ? `<form class="medit" id="medit-${m.id}" onsubmit="saveMetricEdit(event,'${m.id}')">${metricFields(m)}<p class="muted">Leave Target empty to have none. Your logged numbers stay as they are.</p><div class="row"><button class="sm">Save</button><button type="button" class="ghost sm" onclick="editMetric(null)">Cancel</button></div></form>`
+      : `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ' · no target'}</small></span><span class="sact2"><button type="button" class="link" onclick="editMetric('${m.id}')">Edit</button><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
       <form onsubmit="addMetric(event)">${metricFields()}<button class="wide ghost">Add</button></form><p class="muted">Times: type them like 27:45, with unit "time".</p></div>
     <div class="panel"><h3>Bring over old data</h3><p class="muted">Copy your check-ins, habits, metrics and XP from the old version of Fit Quest.</p>
       ${v4Box()}</div>
@@ -570,7 +599,7 @@ window.setTheme = t => { localStorage.setItem('fq-theme', t); document.documentE
 
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
-window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party'); V.dayOpen = null; };
+window.closeModal = () => { V.editMetric = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party'); V.dayOpen = null; };
 function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst" aria-hidden="true">🏆</div><h2 class="cel">${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); $('#modal').classList.add('party'); }
 // A short full-screen moment that clears itself. Taps pass through it, so quick ticking is never blocked. Screen readers get it as a status message.
 function winBurst(title, sub, cls = '') {
@@ -755,7 +784,7 @@ function metricsBlock() {
     const aim = m.better === 'down' ? 'lower is better' : 'higher is better', u = unitWord(m), g = toGo(m, m.current);
     return `<div class="m"><div><b>${esc(m.name)}</b><small${m.scored ? ` class="${d.cl}"` : ''}>${m.scored ? `${d.arrow} since start` : `Started at ${fmtVal(m, m.baseline)}`}</small></div>
       <div><b>${fmtVal(m, m.scored ? m.current : m.baseline)}</b><small>${!m.scored ? aim : better(m, m.best, m.current) ? `best ${fmtVal(m, m.best)}` : 'best so far'}</small></div>
-      <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small>No target · ${m.scored && metricScore(m) >= 89.5 ? 'set one to score above 90' : aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g}</small>`}</div></div>
+      <div class="hb">${spark(m)}<div class="tg">${m.target == null ? `<small><button type="button" class="link" onclick="editMetric('${m.id}','target')">Set a target</button> · ${m.scored && metricScore(m) >= 89.5 ? 'needed to score above 90' : aim}</small>` : `${tp == null ? '' : `<div class="bar gbar"><i style="width:${clamp(Math.round(tp * 100), 0, 100)}%"></i></div>`}<small>${g} · <button type="button" class="link" onclick="editMetric('${m.id}','target')">Change</button></small>`}</div></div>
       <div class="s${m.scored ? '' : ' un'}" title="${m.scored ? `Score out of 100. ${tp != null ? '50 where you started, 90 at your target, up to 100 beyond it.' : 'Follows your % change from the start and stops at 90 until you set a target.'}` : 'Scores 0 until you log it for the first time.'}">${m.scored ? Math.round(metricScore(m)) : '0'}<small>${m.scored ? 'score' : 'log to score'}</small></div>
       <button type="button" class="pill"${open ? '' : ` title="Log a new ${esc(m.name.toLowerCase())}"`} onclick="logMetric('${m.id}')">${open ? 'Cancel' : `Log${u ? ' ' + esc(u) : ''}`}</button>
       ${open ? `<form class="logrow" onsubmit="saveMetric('${m.id}',event)"><label class="lin"><input id="log-${m.id}" aria-label="New ${esc(m.name.toLowerCase())}${u && !isTime(m) ? ' in ' + esc(u) : ''}" placeholder="${isTime(m) ? 'e.g. 27:45' : 'New value'}" inputmode="${isTime(m) ? 'numeric' : 'decimal'}" autocomplete="off" oninput="previewMetric('${m.id}')">${u && !isTime(m) ? `<span>${esc(u)}</span>` : ''}</label><button class="sm">Save</button><small class="prev" id="prev-${m.id}" aria-live="polite">For today, ${niceDate(today())} · now ${fmtVal(m, m.current)}</small></form>` : ''}</div>`;
