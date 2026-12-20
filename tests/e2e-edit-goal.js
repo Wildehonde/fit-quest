@@ -8,6 +8,7 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
    await p.waitForSelector("text=Let's set you up");await p.fill('form input[name=name] >> nth=0','Matt');await p.click('.snav button:has-text("Next")');
    await p.click('.chip:has-text("Body weight")');await p.fill('#mfields [name=baseline]','92.5');await p.click('button:has-text("Start")');
   }
+  if(tag==='phone'){await p.waitForSelector('.tabs');await p.click('.tabs button:has-text("Progress")');} // numbers live on the Progress tab on a phone
   await p.waitForSelector('.pcard');
   if(tag==='desktop'){
    assert.equal(q("coalesce(target::text,'none')"),'none');

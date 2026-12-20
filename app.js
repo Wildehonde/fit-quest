@@ -185,6 +185,106 @@ function weekStreak() { // weeks in a row at the session goal; this week joins o
   for (ws = addDays(ws, -7); ws >= weekStart(started()) && sessionsIn(ws) >= weeklyGoal(); ws = addDays(ws, -7)) n++;
   return n;
 }
+/* ---------- challenge: 30, 60 or 75 days; a day counts when it's a hit (trained or planned rest) and every habit is ticked ---------- */
+const CH_LENGTHS = [30, 60, 75];
+function dayCounts(d, cls) {
+  const c = cls[d] || {}, hs = activeHabits(d), ids = ((D.checkins[d] || {}).habit_ids) || [];
+  return !!c.hit && hs.every(h => ids.includes(h.id));
+}
+function challengeState() {
+  const ch = D.profile.challenge;
+  if (!ch || !ch.start || ch.quit) return null;
+  const T = today(), cls = classify(ch.start, T), marks = [];
+  let n = 0, missed = 0, restarts = 0, todayOk = false, end = null;
+  for (let d = ch.start; d <= T; d = addDays(d, 1)) {
+    const ok = dayCounts(d, cls);
+    if (d === T && !ok) break; // today is still open: it can't count against you yet
+    if (ok) { n++; marks.push('y'); if (d === T) todayOk = true; }
+    else if (ch.mode === 'hard') { n = 0; restarts++; marks.length = 0; }
+    else { missed++; marks.push('n'); }
+    if (n >= ch.days) { end = d; break; }
+  }
+  return { ...ch, n, missed, restarts, todayOk, done: n >= ch.days, end, marks };
+}
+window.startChallenge = ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target), ch = { start: today(), days: +f.get('days') || 30, mode: f.get('mode') === 'hard' ? 'hard' : 'steady', finished: (D.profile.challenge && D.profile.challenge.finished) || [] };
+  run(async () => { await saveChallenge(ch); toast(`Day 1 of ${ch.days} starts today`); });
+};
+async function saveChallenge(ch) {
+  const r = await sb.from('profiles').update({ challenge: ch, updated_at: new Date().toISOString() }).eq('user_id', user.id);
+  if (r.error) throw r.error; D.profile.challenge = ch;
+}
+window.quitChallenge = () => { if (!confirm('Stop this challenge? Your days so far stay in your history.')) return; run(async () => saveChallenge({ ...D.profile.challenge, quit: true })); };
+function checkChallenge() { // the finish gets its moment once, and is kept for the badge
+  const cs = challengeState(); if (!cs || !cs.done) return;
+  const finished = [...(cs.finished || []), { days: cs.days, mode: cs.mode, start: cs.start, end: cs.end }];
+  saveChallenge({ days: cs.days, mode: cs.mode, finished, quit: true }).then(() => { winBurst(`${cs.days} days done`, 'Challenge complete. That one is yours for good.'); paint(); }).catch(console.error);
+}
+function challengeBlock() {
+  if (!('challenge' in D.profile)) return ''; // hidden until the v5.6 SQL has added the column
+  const cs = challengeState(), fin = ((D.profile.challenge || {}).finished || []).length;
+  if (!cs) return `<section class="panel chal"><h3>Challenge${fin ? ` <small>${fin} finished</small>` : ''}</h3>
+    <p class="muted">Pick a length. A day counts when you train or rest as planned and tick every habit.</p>
+    <form onsubmit="startChallenge(event)"><div class="seg3">${CH_LENGTHS.map((n, i) => `<label class="chip check"><input type="radio" name="days" value="${n}"${i ? '' : ' checked'}><b>${n}</b>&nbsp;days</label>`).join('')}</div>
+    <div class="seg3 two"><label class="chip check"><input type="radio" name="mode" value="steady" checked><span><b>Steady</b><small>A missed day just doesn't count</small></span></label><label class="chip check"><input type="radio" name="mode" value="hard"><span><b>Hard</b><small>A missed day starts you again</small></span></label></div>
+    <button class="wide">Start today</button></form></section>`;
+  const pct = Math.round(cs.n / cs.days * 100), left = cs.days - cs.n;
+  const dots = [...Array(cs.days)].map((_, i) => `<i class="${i < cs.n ? 'y' : i === cs.n && !cs.todayOk ? 'now' : ''}"></i>`).join('');
+  const need = activeHabits().length ? `train or rest as planned and tick all ${activeHabits().length} habits` : 'train or rest as planned';
+  return `<section class="panel chal on"><h3>${cs.days}-day challenge <small>${cs.mode === 'hard' ? 'Hard' : 'Steady'}${cs.missed ? ` · ${cs.missed} missed` : ''}${cs.restarts ? ` · restarted ${cs.restarts}×` : ''}</small></h3>
+    <div class="chead"><div class="cnum"><b>${cs.n}</b><small>of ${cs.days}</small></div><div class="cbar"><div class="bar"><i style="width:${pct}%"></i></div><small>${cs.todayOk ? '✓ Today counts. ' : `Today counts when you ${need}. `}${left} to go.</small></div></div>
+    <div class="cdots" aria-hidden="true">${dots}</div>
+    <button type="button" class="link" onclick="quitChallenge()">Stop challenge</button></section>`;
+}
+
+/* ---------- badges: worked out from your history, nothing extra stored ---------- */
+function badgeList() {
+  const start = started(), T = today(), cls = classify(start, T), days = [];
+  for (let d = start; d <= T; d = addDays(d, 1)) days.push(d);
+  const perfect = d => { const r = D.checkins[d], hs = activeHabits(d), ids = (r && r.habit_ids) || []; return answered(r) && hs.length && hs.every(h => ids.includes(h.id)); };
+  let run = 0, best = 0; for (const d of days) { const c = cls[d] || {}; if (c.hit && !c.pending) { run++; best = Math.max(best, run); } else if (!c.pending) run = 0; }
+  const weeks = []; for (let ws = weekStart(start); ws <= weekStart(T); ws = addDays(ws, 7)) weeks.push(ws);
+  let gw = 0, gwBest = 0; for (const ws of weeks) { if (sessionsIn(ws) >= weeklyGoal()) { gw++; gwBest = Math.max(gwBest, gw); } else if (ws < weekStart(T)) gw = 0; }
+  let pbs = 0; for (const m of D.metrics) { let b = +m.baseline; for (const e of D.entries.filter(x => x.metric_id === m.id)) if (better(m, +e.value, b)) { pbs++; b = +e.value; } }
+  const lvl = levelInfo(D.profile.xp).level, fin = ((D.profile.challenge || {}).finished || []).length;
+  return [
+    ['first', '👟', 'First check-in', 'Save your first day', days.some(d => answered(D.checkins[d]))],
+    ['perfect', '⭐', 'Perfect day', 'Train or rest and tick every habit', days.some(perfect)],
+    ['pweek', '🌟', 'Perfect week', '7 perfect days in one week', weeks.some(ws => [...Array(7)].every((_, i) => perfect(addDays(ws, i))))],
+    ['goal', '🎯', 'Goal week', 'Hit your session goal in a week', gwBest >= 1],
+    ['goal4', '🗓️', 'Four in a row', 'Hit your goal 4 weeks running', gwBest >= 4],
+    ['streak7', '🔥', 'Week on fire', 'A 7-day streak', best >= 7],
+    ['streak30', '☄️', 'Unbreakable', 'A 30-day streak', best >= 30],
+    ['pb1', '🏆', 'New best', 'Beat a starting number', pbs >= 1],
+    ['pb10', '🥇', 'Ten bests', '10 new bests', pbs >= 10],
+    ['lv5', '⚡', 'Level 5', 'Reach level 5', lvl >= 5],
+    ['slot', '🔓', 'Slot earned', 'Earn a 4th habit slot', slotInfo().slots > BASE_SLOTS],
+    ['chal', '👑', 'Challenge done', 'Finish a challenge', fin >= 1],
+  ].map(([id, icon, name, how, got]) => ({ id, icon, name, how, got }));
+}
+window.showBadges = () => { const bs = badgeList(); openModal(`<h2>Badges <small class="muted">${bs.filter(b => b.got).length} of ${bs.length}</small></h2><div class="bgrid">${bs.map(b => `<div class="badge${b.got ? ' got' : ''}"><span aria-hidden="true">${b.got ? b.icon : '🔒'}</span><b>${b.name}</b><small>${b.got ? 'Earned' : b.how}</small></div>`).join('')}</div>`); };
+function checkBadges() { // a newly earned badge gets a moment; the first load only remembers
+  const k = 'fq-badges:' + user.id, was = localStorage.getItem(k), got = badgeList().filter(b => b.got);
+  localStorage.setItem(k, got.map(b => b.id).join(','));
+  if (was == null) return;
+  for (const b of got) if (!was.split(',').includes(b.id)) winBurst(`${b.icon} ${b.name}`, 'New badge');
+}
+
+/* ---------- weekly goal: after two full weeks under it, offer to aim one lower ---------- */
+function goalAsk() {
+  const g = weeklyGoal(), ws = weekStart(today()), w1 = addDays(ws, -7), w2 = addDays(ws, -14);
+  if (g <= 1 || w2 < weekStart(started()) || localStorage.getItem('fq-goal-ask') === ws) return '';
+  const a = sessionsIn(w2), b = sessionsIn(w1);
+  if (a >= g || b >= g) return '';
+  return `<div class="goalask"><p><b>Two weeks under your goal</b> (${a} and ${b} of ${g}). A goal you hit beats one you miss. Aim for ${g - 1} a week for now?</p><div class="row"><button type="button" class="sm" onclick="lowerGoal()">Aim for ${g - 1}</button><button type="button" class="sm ghost" onclick="keepGoal()">Keep ${g}</button></div></div>`;
+}
+window.lowerGoal = () => run(async () => {
+  const g = weeklyGoal() - 1, r = await sb.from('profiles').update({ weekly_goal: g, updated_at: new Date().toISOString() }).eq('user_id', user.id);
+  if (r.error) throw r.error; D.profile.weekly_goal = g; toast(`Goal set to ${g} a week. Raise it any time in Settings.`);
+});
+window.keepGoal = () => { localStorage.setItem('fq-goal-ask', weekStart(today())); paint(); };
+
 /* ---------- habit slots: start with 3, earn one for each week with every habit done on 6+ days ---------- */
 const BASE_SLOTS = 3, MAX_SLOTS = 8, SLOT_DAYS = 6;
 function perfectDays(ws) {
@@ -308,6 +408,7 @@ async function writeToday(k) {
   else if (g.checkin && !was.checkin) toast(t.status === 'rest' ? 'Rest day recorded' : 'Checked in for today', xp);
   else if (xp) xpFloat(k, xp);
   checkTier(); // after the perfect-day moment, so a tier-up shows next
+  checkChallenge(); checkBadges();
 }
 window.setStatus = s => { const t = draft(), was = t.status; t.status = was === s ? null : s; saveSoon(s === 'trained' ? 'done' : 'rest', () => { if (t.status !== was) t.status = was; }); };
 window.toggleHabit = id => { const t = draft(), on = !t.habits.has(id); on ? t.habits.add(id) : t.habits.delete(id); saveSoon('h:' + id, () => { if (t.habits.has(id) === on) on ? t.habits.delete(id) : t.habits.add(id); }); };
@@ -416,7 +517,7 @@ window.saveMetric = (id, ev) => {
     if (r.error) throw r.error;
     D.entries.push(r.data); V.logging = null;
     const g = toGo(m, v);
-    checkTier();
+    checkTier(); checkBadges();
     if (better(m, v, prevBest)) { await addXP(XP.pb); celebrate('New best!', `${esc(m.name)}: ${fmtVal(m, v)}, ${metricDelta(m, prevBest, v).word} on your previous best of ${fmtVal(m, prevBest)}.${g ? `<br>${g}.` : ''}<br>+${XP.pb} XP`); }
     else toast(`${m.name} logged: ${fmtVal(m, v)}, ${metricDelta(m, was.current, v).word}${g ? ' · ' + g : ''}`);
   });
@@ -708,7 +809,7 @@ function weekBlock() {
   const foot = sp ? '<p class="muted sugnote">Dashed days are your coach\'s suggestion. Use or change it in Weekly recap.</p>'
     : `<button type="button" class="link" onclick="editPlan('${ws}')">${p ? 'Change plan' : 'Plan this week'}</button>`;
   const fix = `<p class="muted fixnote">Forgot a day? Tap it to change it${today() === ws ? ', or <button type="button" class="link" onclick="openDay(\'' + addDays(today(), -1) + '\')">fix yesterday</button>' : ''}.</p>`;
-  return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${weekPace(p)}<div class="week">${days}</div>${foot}${fix}</section>`;
+  return `<section class="panel" id="week"><h3>This week <small>goal: ${weeklyGoal()} sessions · rest days count</small></h3>${goalAsk()}${weekPace(p)}<div class="week">${days}</div>${foot}${fix}</section>`;
 }
 const SESS_WORD = { Gym: 'gym session', Sport: 'sport session', Mobility: 'mobility session', Other: 'session' };
 // What moved the score since 7 days ago: the part that moved most, with the facts behind it.
@@ -752,6 +853,10 @@ function nextAction(s) {
   if (stale) return `Log your ${esc(stale[0].name.toLowerCase())}: last logged ${Math.round((dateOf(T) - dateOf(stale[1])) / 864e5)} days ago`;
   return '';
 }
+function badgeRow() {
+  const bs = badgeList(), got = bs.filter(b => b.got);
+  return `<button type="button" class="badges" onclick="showBadges()" aria-label="Badges: ${got.length} of ${bs.length}. Show all"><span class="bicons" aria-hidden="true">${got.slice(-6).map(b => `<i title="${b.name}">${b.icon}</i>`).join('') || '<i>🔒</i>'}</span><small>${got.length} of ${bs.length} badges</small></button>`;
+}
 const TIERS = [[0, 'Bronze'], [50, 'Silver'], [70, 'Gold'], [85, 'Elite']];
 const tierOf = v => TIERS.filter(([t]) => v >= t).pop();
 function checkTier() { // a new, higher tier gets its own moment; the first time only remembers it
@@ -773,6 +878,7 @@ function scoreBlock() {
       <div class="pc-id">${t ? `<span class="tier">${t[1]}</span>` : '<span class="tier">Unrated</span>'}<b>${esc(name)}</b><small>Level ${L.level} · ${stageName(L.level)}</small></div>
       <div class="pc-dv">${dv == null ? '' : dv === 0 ? 'same as last week' : `${dv > 0 ? '▲' : '▼'} ${Math.abs(dv)} vs last week`}</div></div>
     ${ovr == null ? '<p class="pc-empty">Save today or log a number to get your rating.</p>' : nx ? `<div class="pc-next"><div class="bar"><i style="width:${Math.round((ovr - t[0]) / (nx[0] - t[0]) * 100)}%"></i></div><small><b>${nx[0] - ovr}</b> to ${nx[1]}</small></div>` : '<div class="pc-next"><small>Top tier</small></div>'}
+    ${badgeRow()}
     <div class="pc-stats">${stats.map(st => `<div${st.un ? ' class="un"' : ''}><b>${st.v == null ? '–' : Math.round(st.v)}</b><small>${esc(st.l)}</small></div>`).join('')}</div>
     ${why || next ? `<ul class="sact">${why ? `<li><span>Why</span>${why}</li>` : ''}${next ? `<li class="nx"><span>Next</span>${next}</li>` : ''}</ul>` : ''}
     ${how}</section>`;
@@ -826,9 +932,16 @@ function habitGrid() {
   return `${top}<div class="hscroll"><table class="hgrid"><thead><tr><th class="hlabel">Habit</th>${head}</tr></thead><tbody>${rows}<tr class="prog"><th class="hlabel">Done</th>${prog}</tr></tbody></table></div>
     ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
+const PHONE = 820, TABS = [['today', '✓', 'Today'], ['progress', '★', 'Progress'], ['history', '▦', 'History']];
 function mainPage() {
-  return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  if (innerWidth >= PHONE) return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  const tab = V.tab || 'today'; // phone: three tabs, so the 10-second check-in is all of the first screen
+  const body = tab === 'progress' ? `${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}` : tab === 'history' ? habitGrid() : `${todayBlock()}${coachNote()}${weekBlock()}`;
+  return `${header()}<main class="tabbed">${body}</main><nav class="tabs" aria-label="Sections">${TABS.map(([k, ic, l]) => `<button type="button" class="${k === tab ? 'on' : ''}" aria-current="${k === tab ? 'page' : 'false'}" onclick="setTab('${k}')"><span aria-hidden="true">${ic}</span>${l}</button>`).join('')}</nav>`;
 }
+window.setTab = t => { V.tab = t; render(); scrollTo(0, 0); };
+let lastWide = innerWidth >= PHONE;
+addEventListener('resize', () => { const w = innerWidth >= PHONE; if (w !== lastWide) { lastWide = w; if (D && user) render(); } });
 
 /* ---------- sign-in and first setup ---------- */
 function signInPage() {
@@ -955,7 +1068,7 @@ async function refresh(quiet) {
     $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
     return;
   }
-  render(); checkPush(); try { const s = scores(); if (s.overall != null) localStorage.setItem('fq-tier:' + user.id, tierOf(Math.round(s.overall))[1]); } catch (_) { /* rating not ready */ }
+  render(); checkPush(); checkBadges(); checkChallenge(); try { const s = scores(); if (s.overall != null) localStorage.setItem('fq-tier:' + user.id, tierOf(Math.round(s.overall))[1]); } catch (_) { /* rating not ready */ }
 }
 // Coming back to an app left open (a phone keeps it for days): reload so a new day and the new coach note show.
 document.addEventListener('visibilitychange', () => {

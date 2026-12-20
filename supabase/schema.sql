@@ -159,3 +159,6 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.fitquest_retention() from public, anon, authenticated;
 grant execute on function public.fitquest_retention() to service_role;
+
+-- v5.6: challenges (also in v5.6.sql for existing projects).
+alter table public.profiles add column if not exists challenge jsonb;
