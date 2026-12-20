@@ -498,6 +498,7 @@ window.settings = () => {
       <label>Name<input name="name" value="${esc(D.profile.display_name)}" placeholder="Athlete"></label>
       <label>Training sessions per week<input name="goal" type="number" min="1" max="7" value="${weeklyGoal()}"></label>
       <button class="wide">Save</button></form>
+    <div class="panel"><h3>Look</h3><div class="seg2">${['light', 'dark'].map(t => `<button type="button" class="ghost sm${theme() === t ? ' on' : ''}" aria-pressed="${theme() === t}" onclick="setTheme('${t}')">${t === 'light' ? '☀️ Light' : '🌙 Dark'}</button>`).join('')}</div></div>
     ${pushBox()}
     <div class="panel"><h3>Habits <small>${Math.min(hs.length, slotInfo().slots)} of ${slotInfo().slots} slots</small></h3>${hs.map(h => `<div class="srow"><span>${esc(h.icon)} ${esc(h.name)}</span><button type="button" class="link" onclick="dropHabit('${h.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">No habits yet.</p>'}
       ${slotInfo().free ? `<form onsubmit="addHabit(event)" class="row"><input name="icon" placeholder="✅" maxlength="4" style="max-width:64px"><input name="name" placeholder="New habit" required><button class="sm">Add</button></form>
@@ -563,6 +564,9 @@ function pushBox() {
   }[V.push || 'none'];
   return `<div class="panel pushbox"><h3>Morning reminder</h3>${body}</div>`;
 }
+
+const theme = () => document.documentElement.dataset.theme || 'light';
+window.setTheme = t => { localStorage.setItem('fq-theme', t); document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0b0d14' : '#f3f5fa'; settings(); };
 
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
@@ -794,7 +798,7 @@ function habitGrid() {
     ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
 function mainPage() {
-  return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
 }
 
 /* ---------- sign-in and first setup ---------- */
