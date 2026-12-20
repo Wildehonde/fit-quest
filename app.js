@@ -5,7 +5,7 @@ const SUPABASE_URL = 'https://lqvsdfhahrjrzudhezmx.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_4HvCAmnUhJwnSksFYLlO_Q_oy-S1S2d'; // publishable: row-level security protects the data
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const XP = { checkin: 20, session: 30, habit: 5, pb: 75 };
+const XP = { checkin: 20, session: 30, habit: 5, pb: 75, perfect: 15 };
 const SCORE_K = 0.10; // no-target metrics: logistic width, +10% from baseline ≈ 73, 0% ≈ 50
 const SESSIONS = ['Gym', 'Run', 'Walk', 'Ride', 'Swim', 'Class', 'Sport', 'Mobility', 'Other'];
 const SESSION_ICON = { Gym: '🏋️', Run: '🏃', Walk: '🚶', Ride: '🚴', Swim: '🏊', Class: '🤸', Sport: '⚽', Mobility: '🧘', Other: '💪', Rest: '☾' };
@@ -164,16 +164,47 @@ function scores(asOf = today()) {
   const overall = res == null ? con : con == null ? res : 0.7 * res + 0.3 * con;
   return { res, con, overall };
 }
-function streak() {
-  const start = started(), anchor = answered(D.checkins[today()]) ? today() : addDays(today(), -1);
-  if (anchor < start) return 0;
-  const map = classify(start, anchor);
-  let n = 0; for (let d = anchor; d >= start && map[d] && map[d].hit; d = addDays(d, -1)) n++;
+// Daily streak, forgiving: the first miss in each Mon–Sun week is covered by that week's shield and doesn't break it.
+function streakInfo() {
+  const start = started(), anchor = answered(D.checkins[today()]) ? today() : addDays(today(), -1), used = new Set();
+  let n = 0;
+  if (anchor >= start) {
+    const map = classify(start, anchor);
+    for (let d = anchor; d >= start && map[d]; d = addDays(d, -1)) {
+      if (map[d].hit) { n++; continue; }
+      if (used.has(weekStart(d))) break; used.add(weekStart(d));
+    }
+  }
+  return { days: n, shield: used.has(weekStart(today())) ? 'used' : 'ready' };
+}
+const streak = () => streakInfo().days;
+function sessionsIn(ws) { let n = 0; for (let i = 0; i < 7; i++) { const r = D.checkins[addDays(ws, i)]; if (r && r.status === 'trained') n++; } return n; }
+function weekStreak() { // weeks in a row at the session goal; this week joins once it's hit
+  let n = 0, ws = weekStart(today());
+  if (sessionsIn(ws) >= weeklyGoal()) n++;
+  for (ws = addDays(ws, -7); ws >= weekStart(started()) && sessionsIn(ws) >= weeklyGoal(); ws = addDays(ws, -7)) n++;
   return n;
+}
+/* ---------- habit slots: start with 3, earn one for each week with every habit done on 6+ days ---------- */
+const BASE_SLOTS = 3, MAX_SLOTS = 8, SLOT_DAYS = 6;
+function perfectDays(ws) {
+  let n = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(ws, i); if (d > today() || d < started()) continue;
+    const hs = activeHabits(d), ids = ((D.checkins[d] || {}).habit_ids) || [];
+    if (hs.length && hs.every(h => ids.includes(h.id))) n++;
+  }
+  return n;
+}
+function slotInfo() {
+  let earned = 0; const ws0 = weekStart(today());
+  for (let ws = weekStart(started()); ws < ws0; ws = addDays(ws, 7)) if (perfectDays(ws) >= SLOT_DAYS) earned++;
+  const slots = Math.min(MAX_SLOTS, BASE_SLOTS + earned), used = activeHabits().length;
+  return { slots, used, free: Math.max(0, slots - used), week: perfectDays(ws0), max: slots >= MAX_SLOTS };
 }
 function planFor(ws, status = 'accepted') { return D.plans.find(p => p.week_start === ws && p.status === status); }
 function plannedOn(day) { const p = planFor(weekStart(day)); return p ? p.days[dowKey(day)] || null : null; }
-function sessionsThisWeek() { const ws = weekStart(today()); let n = 0; for (let i = 0; i < 7; i++) { const r = D.checkins[addDays(ws, i)]; if (r && r.status === 'trained') n++; } return n; }
+const sessionsThisWeek = () => sessionsIn(weekStart(today()));
 
 /* ---------- writes ---------- */
 async function addXP(n) {
@@ -218,6 +249,8 @@ function pendingXP() { // what saving the draft now would grant: { xp, g } with 
   if (any && !g.checkin) { g.checkin = true; xp += XP.checkin; }
   if (t.status === 'trained' && !g.session) { g.session = true; xp += XP.session; }
   for (const id of t.habits) if (!g.habits.includes(id)) { g.habits.push(id); xp += XP.habit; }
+  const hs = activeHabits();
+  if (t.status && hs.length && hs.every(h => t.habits.has(h.id)) && !g.perfect) { g.perfect = true; xp += XP.perfect; }
   return { xp, g };
 }
 const plannedSession = () => { const p = plannedOn(today()) || suggestedOn(today()); return p && p !== 'Rest' ? p : null; };
@@ -270,9 +303,11 @@ async function writeToday(k) {
   const sess = t.status === 'trained' ? t.session || null : t.session !== plannedSession() ? t.session : null; // a swap is kept even before Done
   await saveCheckin(today(), { status: t.status || 'skipped', session_type: sess, habit_ids: [...t.habits], xp_granted: g });
   await addXP(xp);
-  if (g.session && !was.session) toast(`${t.session || 'Training'} recorded`, xp);
+  if (g.perfect && !was.perfect) winBurst('Perfect day', `🔥 ${streak()} day streak · +${XP.perfect} XP bonus`);
+  else if (g.session && !was.session) toast(`${t.session || 'Training'} recorded`, xp);
   else if (g.checkin && !was.checkin) toast(t.status === 'rest' ? 'Rest day recorded' : 'Checked in for today', xp);
   else if (xp) xpFloat(k, xp);
+  checkTier(); // after the perfect-day moment, so a tier-up shows next
 }
 window.setStatus = s => { const t = draft(), was = t.status; t.status = was === s ? null : s; saveSoon(s === 'trained' ? 'done' : 'rest', () => { if (t.status !== was) t.status = was; }); };
 window.toggleHabit = id => { const t = draft(), on = !t.habits.has(id); on ? t.habits.add(id) : t.habits.delete(id); saveSoon('h:' + id, () => { if (t.habits.has(id) === on) on ? t.habits.delete(id) : t.habits.add(id); }); };
@@ -381,6 +416,7 @@ window.saveMetric = (id, ev) => {
     if (r.error) throw r.error;
     D.entries.push(r.data); V.logging = null;
     const g = toGo(m, v);
+    checkTier();
     if (better(m, v, prevBest)) { await addXP(XP.pb); celebrate('New best!', `${esc(m.name)}: ${fmtVal(m, v)}, ${metricDelta(m, prevBest, v).word} on your previous best of ${fmtVal(m, prevBest)}.${g ? `<br>${g}.` : ''}<br>+${XP.pb} XP`); }
     else toast(`${m.name} logged: ${fmtVal(m, v)}, ${metricDelta(m, was.current, v).word}${g ? ' · ' + g : ''}`);
   });
@@ -394,7 +430,7 @@ window.usePlan = id => run(async () => {
   const r = await sb.from('plans').update({ status: 'accepted' }).eq('id', id); if (r.error) throw r.error;
   p.status = 'accepted';
   const added = [];
-  if (want) for (const hc of planAdds(p)) if (!D.habits.some(h => h.name === hc.add && !h.active_to)) { await insertHabit(hc.add, hc.icon || '✨', p.week_start); added.push(hc.add); }
+  if (want) for (const hc of planAdds(p)) if (!D.habits.some(h => h.name === hc.add && !h.active_to)) { if (await insertHabit(hc.add, hc.icon || '✨', p.week_start) !== false) added.push(hc.add); }
   V.draft = null;
   const td = p.week_start === weekStart(today()) ? p.days[dowKey(today())] || 'Rest' : null;
   toast(`Plan set${td ? `. Today: ${td}` : ` for the week of ${niceDate(p.week_start)}`}${added.map(h => `. Habit added: ${h}`).join('')}`);
@@ -420,8 +456,10 @@ window.savePlan = (ev, ws) => {
 
 /* ---------- settings ---------- */
 async function insertHabit(name, icon, from = today()) {
+  if (!slotInfo().free) { toast(`All ${slotInfo().slots} habit slots are full. Earn the next: every habit on ${SLOT_DAYS} days in a week.`); return false; }
   const r = await sb.from('habits').insert({ user_id: user.id, name, icon, sort_order: D.habits.length, active_from: from }).select().single();
   if (r.error) throw r.error; D.habits.push(r.data);
+  return true;
 }
 window.addHabit = ev => { ev.preventDefault(); const f = new FormData(ev.target), name = String(f.get('name')).trim(); if (!name) return; run(async () => { await insertHabit(name, f.get('icon') || '✅'); settings(); }); };
 window.dropHabit = id => run(async () => {
@@ -460,10 +498,12 @@ window.settings = () => {
       <label>Name<input name="name" value="${esc(D.profile.display_name)}" placeholder="Athlete"></label>
       <label>Training sessions per week<input name="goal" type="number" min="1" max="7" value="${weeklyGoal()}"></label>
       <button class="wide">Save</button></form>
+    <div class="panel"><h3>Look</h3><div class="seg2">${['light', 'dark'].map(t => `<button type="button" class="ghost sm${theme() === t ? ' on' : ''}" aria-pressed="${theme() === t}" onclick="setTheme('${t}')">${t === 'light' ? '☀️ Light' : '🌙 Dark'}</button>`).join('')}</div></div>
     ${pushBox()}
-    <div class="panel"><h3>Habits</h3>${hs.map(h => `<div class="srow"><span>${esc(h.icon)} ${esc(h.name)}</span><button type="button" class="link" onclick="dropHabit('${h.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">No habits yet.</p>'}
-      <form onsubmit="addHabit(event)" class="row"><input name="icon" placeholder="✅" maxlength="4" style="max-width:64px"><input name="name" placeholder="New habit" required><button class="sm">Add</button></form>
-      <div class="chips">${HABIT_IDEAS.filter(([n]) => !hs.some(h => h.name === n)).map(([n, i]) => `<button type="button" class="chip" onclick="run(async()=>{await insertHabit('${n}','${i}');settings();})">${i} ${n}</button>`).join('')}</div></div>
+    <div class="panel"><h3>Habits <small>${Math.min(hs.length, slotInfo().slots)} of ${slotInfo().slots} slots</small></h3>${hs.map(h => `<div class="srow"><span>${esc(h.icon)} ${esc(h.name)}</span><button type="button" class="link" onclick="dropHabit('${h.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">No habits yet.</p>'}
+      ${slotInfo().free ? `<form onsubmit="addHabit(event)" class="row"><input name="icon" placeholder="✅" maxlength="4" style="max-width:64px"><input name="name" placeholder="New habit" required><button class="sm">Add</button></form>
+      <div class="chips">${HABIT_IDEAS.filter(([n]) => !hs.some(h => h.name === n)).map(([n, i]) => `<button type="button" class="chip" onclick="run(async()=>{await insertHabit('${n}','${i}');settings();})">${i} ${n}</button>`).join('')}</div>`
+        : `<p class="muted">All slots full. Earn slot ${slotInfo().slots + 1} by doing every habit on ${SLOT_DAYS} days in a week${slotInfo().max ? '' : ''}. Or stop tracking one to swap it.</p>`}</div>
     <div class="panel"><h3>What you're improving</h3>${ms.map(m => `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ''}</small></span><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
       <form onsubmit="addMetric(event)">${metricFields()}<button class="wide ghost">Add</button></form><p class="muted">Times: type them like 27:45, with unit "time".</p></div>
     <div class="panel"><h3>Bring over old data</h3><p class="muted">Copy your check-ins, habits, metrics and XP from the old version of Fit Quest.</p>
@@ -525,10 +565,22 @@ function pushBox() {
   return `<div class="panel pushbox"><h3>Morning reminder</h3>${body}</div>`;
 }
 
+const theme = () => document.documentElement.dataset.theme || 'light';
+window.setTheme = t => { localStorage.setItem('fq-theme', t); document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0b0d14' : '#f3f5fa'; settings(); };
+
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
-window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; V.dayOpen = null; };
-function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst">🏆</div><h2>${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); }
+window.closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party'); V.dayOpen = null; };
+function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst" aria-hidden="true">🏆</div><h2 class="cel">${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); $('#modal').classList.add('party'); }
+// A short full-screen moment that clears itself. Taps pass through it, so quick ticking is never blocked. Screen readers get it as a status message.
+function winBurst(title, sub, cls = '') {
+  if (document.querySelector('.wb')) { (V.wins = V.wins || []).push([title, sub, cls]); return; } // one at a time
+  const w = document.createElement('div'); w.className = `wb ${cls}`; w.setAttribute('role', 'status');
+  w.innerHTML = `<div class="wb-in"><div class="wb-fx" aria-hidden="true">${'<i></i>'.repeat(14)}</div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div>`;
+  const done = () => { if (!w.isConnected) return; w.remove(); const nx = (V.wins || []).shift(); if (nx) winBurst(...nx); };
+  document.body.appendChild(w); setTimeout(done, 2200);
+}
+window.winBurst = winBurst;
 
 /* ---------- charts ---------- */
 function lineChart(pts, { color = '#ffb020', max = 100, fmt = v => v, W = 1200 } = {}) {
@@ -546,12 +598,13 @@ function lineChart(pts, { color = '#ffb020', max = 100, fmt = v => v, W = 1200 }
 
 /* ---------- views ---------- */
 function header() {
-  const L = levelInfo(D.profile.xp), name = D.profile.display_name || 'Athlete';
+  const L = levelInfo(D.profile.xp), name = D.profile.display_name || 'Athlete', si = streakInfo();
   return `<header class="top">
     <div class="brand">FIT<span>QUEST</span></div>
     <div class="av" aria-hidden="true">${esc(name[0].toUpperCase())}</div>
     <div class="who"><b>${esc(name)}</b><small>Level ${L.level} · ${stageName(L.level)}</small></div>
-    <div class="hstat"><b>${streak()}</b><small>day streak</small></div>
+    <div class="hstat" title="${si.shield === 'ready' ? 'Shield ready: one missed day this week won\'t break your streak.' : 'Shield used this week: the next miss breaks your streak.'}"><b>🔥${si.days}</b><small>day streak <span class="shield ${si.shield}" aria-label="${si.shield === 'ready' ? 'shield ready' : 'shield used'}">🛡</span></small></div>
+    <div class="hstat wide-only"><b>${weekStreak()}</b><small>week streak</small></div>
     <div class="hstat wide-only"><b>${sessionsThisWeek()}/${weeklyGoal()}</b><small>sessions this week</small></div>
     <div class="xp"><b>LV ${L.level}</b> · ${D.profile.xp.toLocaleString('en-GB')} XP<div class="bar"><i style="width:${L.pct}%"></i></div><small>${L.toNext} XP to level ${L.level + 1}</small></div>
     <button type="button" class="ghost sm set" onclick="settings()" aria-label="Settings">⚙<span> Settings</span></button>
@@ -582,7 +635,17 @@ function todayBlock() {
       <div class="acts"><button type="button" class="pill" data-k="swap" onclick="swapSession()">Swap</button><button type="button" class="pill ${rest ? 'on' : ''}" data-k="rest" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button type="button" class="pill do ${done ? 'on' : ''}" data-k="done" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}><span class="tick ${done ? 'on' : ''}" aria-hidden="true">✓</span>Done</button></div></div>
     ${hs.map(h => `<button type="button" class="item" data-k="h:${h.id}" onclick="toggleHabit('${h.id}')" aria-pressed="${on(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${on(h.id) ? 'on' : ''}" aria-hidden="true">✓</span></button>`).join('')}
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
+    ${hs.length ? slotLine() : ''}
     <p class="tstatus${g.checkin && !V.pending ? ' done' : ''}" id="tstatus" role="status">${status}</p></section>`;
+}
+function slotLine() {
+  const si = slotInfo();
+  if (si.max) return '';
+  const pct = Math.round(Math.min(si.week, SLOT_DAYS) / SLOT_DAYS * 100);
+  const msg = si.week >= SLOT_DAYS ? `<b>Slot ${si.slots + 1} unlocks Monday.</b> You hit every habit on ${si.week} days this week.`
+    : si.free ? `${si.free} free habit slot${si.free > 1 ? 's' : ''}. <button type="button" class="link" onclick="openSettingsAt('habit')">Add a habit</button>`
+    : `<b>Slot ${si.slots + 1}:</b> every habit on ${SLOT_DAYS} days this week · ${si.week}/${SLOT_DAYS}`;
+  return `<div class="slots"><span class="lock" aria-hidden="true">${si.week >= SLOT_DAYS ? '🔓' : '🔒'}</span><span>${msg}</span>${si.free && si.week < SLOT_DAYS ? '' : `<div class="bar gbar"><i style="width:${pct}%"></i></div>`}</div>`;
 }
 const DAYFULL = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const planAdds = pl => (pl.habit_changes || []).filter(h => h.add && !D.habits.some(x => x.name === h.add && !x.active_to));
@@ -660,15 +723,28 @@ function nextAction(s) {
   if (stale) return `Log your ${esc(stale[0].name.toLowerCase())}: last logged ${Math.round((dateOf(T) - dateOf(stale[1])) / 864e5)} days ago`;
   return '';
 }
+const TIERS = [[0, 'Bronze'], [50, 'Silver'], [70, 'Gold'], [85, 'Elite']];
+const tierOf = v => TIERS.filter(([t]) => v >= t).pop();
+function checkTier() { // a new, higher tier gets its own moment; the first time only remembers it
+  const s = scores(); if (s.overall == null) return;
+  const t = tierOf(Math.round(s.overall)), was = localStorage.getItem('fq-tier:' + user.id);
+  localStorage.setItem('fq-tier:' + user.id, t[1]);
+  if (was && TIERS.findIndex(x => x[1] === was) < TIERS.indexOf(t)) winBurst(`${t[1]} tier`, `Your rating hit ${Math.round(s.overall)}. Keep it there.`, 't-' + t[1].toLowerCase());
+}
 function scoreBlock() {
-  const s = scores(), last = scores(addDays(today(), -7));
+  const s = scores(), last = scores(addDays(today(), -7)), L = levelInfo(D.profile.xp), name = D.profile.display_name || 'Athlete';
   const dv = s.overall != null && last.overall != null ? Math.round(s.overall) - Math.round(last.overall) : null;
-  const how = `<details class="how"><summary>How the score works</summary><p class="muted">Overall is 70% Results and 30% Consistency.</p><p class="muted"><b>Results</b> scores each number you log. With a target: 50 where you started, 90 when you reach the target, up to 100 beyond it. Without a target it follows your % change (10% better is 73) and stops at 90. A number you haven't logged yet scores 0 until its first log.</p><p class="muted"><b>Consistency</b> is the last 4 weeks of training days, planned rest days and habit ticks. The score can go down; XP never does.</p></details>`;
-  if (s.overall == null) return `<section class="panel"><h3>Overall score</h3><div class="empty sempty"><div class="ring" aria-hidden="true">0–100</div><p><b>No score yet</b>Save today or log a number and your first score appears here.</p></div>${how}</section>`;
-  const part = (v, label, sub) => `<div><b>${v == null ? '–' : Math.round(v)}</b>${label} <small>${sub}</small><div class="bar gbar"><i style="width:${v == null ? 0 : Math.round(v)}%"></i></div></div>`;
-  const why = dv ? scoreWhy(s, last) : '', next = nextAction(s);
-  return `<section class="panel"><h3>Overall score <small>${dv == null ? '' : dv === 0 ? 'same as last week' : `${dv > 0 ? '▲' : '▼'} ${Math.abs(dv)} vs last week`}</small></h3>
-    <div class="score"><div class="big">${Math.round(s.overall)}</div><div class="parts">${part(s.res, 'Results', 'your numbers · 70%')}${part(s.con, 'Consistency', 'last 4 weeks · 30%')}</div></div>
+  const how = `<details class="how"><summary>How the rating works</summary><p class="muted">Your rating (OVR) is 70% Results and 30% Consistency. Tiers: Bronze under 50, Silver 50+, Gold 70+, Elite 85+.</p><p class="muted"><b>Results</b> scores each number you log. With a target: 50 where you started, 90 when you reach the target, up to 100 beyond it. Without a target it follows your % change (10% better is 73) and stops at 90. A number you haven't logged yet scores 0 until its first log.</p><p class="muted"><b>Consistency</b> is the last 4 weeks of training days, planned rest days and habit ticks. The rating can go down; XP never does.</p></details>`;
+  const ovr = s.overall == null ? null : Math.round(s.overall), t = ovr == null ? null : tierOf(ovr), nx = ovr == null ? null : TIERS.find(([v]) => v > ovr);
+  const ms = D.metrics.filter(m => m.active).map(m => metricState(m));
+  const stats = [{ v: s.con, l: 'Consistency' }, ...ms.map(m => ({ v: m.scored ? metricScore(m) : 0, l: m.name, un: !m.scored }))].slice(0, 6);
+  const why = dv ? scoreWhy(s, last) : '', next = ovr == null ? '' : nextAction(s);
+  return `<section class="panel pcard ${t ? 't-' + t[1].toLowerCase() : 't-none'}">
+    <div class="pc-head"><div class="ovr"><b>${ovr == null ? '–' : ovr}</b><small>OVR</small></div>
+      <div class="pc-id">${t ? `<span class="tier">${t[1]}</span>` : '<span class="tier">Unrated</span>'}<b>${esc(name)}</b><small>Level ${L.level} · ${stageName(L.level)}</small></div>
+      <div class="pc-dv">${dv == null ? '' : dv === 0 ? 'same as last week' : `${dv > 0 ? '▲' : '▼'} ${Math.abs(dv)} vs last week`}</div></div>
+    ${ovr == null ? '<p class="pc-empty">Save today or log a number to get your rating.</p>' : nx ? `<div class="pc-next"><div class="bar"><i style="width:${Math.round((ovr - t[0]) / (nx[0] - t[0]) * 100)}%"></i></div><small><b>${nx[0] - ovr}</b> to ${nx[1]}</small></div>` : '<div class="pc-next"><small>Top tier</small></div>'}
+    <div class="pc-stats">${stats.map(st => `<div${st.un ? ' class="un"' : ''}><b>${st.v == null ? '–' : Math.round(st.v)}</b><small>${esc(st.l)}</small></div>`).join('')}</div>
     ${why || next ? `<ul class="sact">${why ? `<li><span>Why</span>${why}</li>` : ''}${next ? `<li class="nx"><span>Next</span>${next}</li>` : ''}</ul>` : ''}
     ${how}</section>`;
 }
@@ -722,7 +798,7 @@ function habitGrid() {
     ${pts.length > 1 ? `<h3 class="sub">Daily completion</h3>${lineChart(pts, { color: '#2ee59d', fmt: v => v + '%', W: ph ? 420 : 1200 })}` : ''}</section>`;
 }
 function mainPage() {
-  return `${header()}<main class="grid"><section>${coachNote()}${todayBlock()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${scoreBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
 }
 
 /* ---------- sign-in and first setup ---------- */
@@ -767,7 +843,7 @@ function setupPage() {
 ${step(0, "Let's set you up", `<details class="how"${v4Available() ? ' open' : ''}><summary>Used Fit Quest before?</summary>${v4Box()}</details>
 <label>Your name<input name="name" autocomplete="given-name" placeholder="Optional"></label>
 <fieldset><legend>Training sessions per week<small>Days you plan to train. 4 suits most people.</small></legend><div class="seg">${[...'1234567'].map(n => pick('goal', n, n, n == 4)).join('')}</div></fieldset>
-<fieldset><legend>Daily habits<small><b id="hcount">3 picked</b>. Three is a good start, tap to change.</small></legend><div class="chips">${HABIT_IDEAS.map(([n, i], k) => pick('habit', k, `${i} ${n}`, k < 3)).join('')}</div></fieldset>`)}
+<fieldset><legend>Daily habits<small><b id="hcount">3 of 3 picked</b>. Start with up to three. You earn more slots by keeping them up.</small></legend><div class="chips">${HABIT_IDEAS.map(([n, i], k) => pick('habit', k, `${i} ${n}`, k < 3)).join('')}</div></fieldset>`)}
 ${step(1, 'Pick one number to improve', `<p class="muted">Your score is 70% progress on this number and 30% turning up.</p>
 <div class="chips">${METRIC_IDEAS.map((m, k) => pick('mpick', k, `${m.icon} ${m.name}`)).join('')}${pick('mpick', '', '✏️ Something else')}</div>
 <div id="mfields" hidden><div><label>What is it?<input name="mname"></label>
@@ -786,7 +862,9 @@ window.setupGo = d => {
 window.setupSync = e => {
   const f = $('.setup form'), mf = $('#mfields'), c = f.querySelector(':checked[name=mpick]'), b = f.baseline, u = f.munit, go = f.querySelector('.snav :last-child'), pk = e && e.target == c;
   if (pk) { const m = METRIC_IDEAS[c.value] || { name: '', unit: '', better: 'up' }; f.mname.value = m.name; u.value = m.unit; f.mbetter.value = m.better; }
-  $('#hcount').textContent = `${f.querySelectorAll(':checked[name=habit]').length} picked`;
+  const nh = f.querySelectorAll(':checked[name=habit]').length;
+  $('#hcount').textContent = `${nh} of ${BASE_SLOTS} picked`;
+  f.querySelectorAll('[name=habit]').forEach(x => { x.disabled = !x.checked && nh >= BASE_SLOTS; x.parentNode.classList.toggle('off', x.disabled); });
   go.textContent = setupStep ? 'Start' : 'Next'; go.disabled = setupStep && !c;
   mf.hidden = !(b.required = !!c); mf.firstChild.hidden = c && c.value;
   const un = u.value && ` (${u.value})`; mf.querySelector('b').textContent = un; $('#gl').textContent = `Goal: ${f.mbetter.value} to${un}`;
@@ -808,7 +886,7 @@ window.finishSetup = ev => {
 
 /* ---------- render + boot ---------- */
 const LOADING = document.querySelector('#app .boot') ? document.querySelector('#app').innerHTML : '<div class="boot" role="status"><p>Loading your week…</p></div>';
-window.quickHabit = (n, i) => run(async () => { await insertHabit(n, i); toast(`Added ${n}`); });
+window.quickHabit = (n, i) => run(async () => { if (await insertHabit(n, i)) toast(`Added ${n}`); });
 window.openSettingsAt = (what, k) => {
   settings();
   const f = $(`.sheet form[onsubmit^="add${what === 'habit' ? 'Habit' : 'Metric'}"]`); if (!f) return;
@@ -848,7 +926,7 @@ async function refresh(quiet) {
     $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
     return;
   }
-  render(); checkPush();
+  render(); checkPush(); try { const s = scores(); if (s.overall != null) localStorage.setItem('fq-tier:' + user.id, tierOf(Math.round(s.overall))[1]); } catch (_) { /* rating not ready */ }
 }
 // Coming back to an app left open (a phone keeps it for days): reload so a new day and the new coach note show.
 document.addEventListener('visibilitychange', () => {

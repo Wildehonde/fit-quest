@@ -12,10 +12,10 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  const u=newUser('new@example.com');p=await page(b,{user:u});await p.goto(U);await p.waitForSelector("text=Let's set you up");
  await p.screenshot({path:__dirname+'/out/setup.png',fullPage:true});
  await p.fill('form input[name=name] >> nth=0','Sam');
- for(const h of ['7h+ sleep','No alcohol','2L water'])await p.waitForSelector(`.chip:has(:checked):has-text("${h}")`);await p.waitForSelector('text=3 picked');
- await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=2 picked');await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=3 picked');await p.click('.snav button:has-text("Next")');
+ for(const h of ['7h+ sleep','No alcohol','2L water'])await p.waitForSelector(`.chip:has(:checked):has-text("${h}")`);await p.waitForSelector('text=3 of 3 picked');
+ await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=2 of 3 picked');await p.click('.chip:has-text("2L water")');await p.waitForSelector('text=3 of 3 picked');await p.click('.snav button:has-text("Next")');
  await p.click('.chip:has-text("Body weight")');await p.fill('#mfields [name=baseline]','92.5');await p.fill('#mfields [name=target]','85');
- await p.click('button:has-text("Start")');await p.waitForSelector('text=Overall score');
+ await p.click('button:has-text("Start")');await p.waitForSelector('.pcard');
  const ms=sql(`select name||' '||unit||' '||better||' '||baseline||' '||target from metrics where user_id='${u.id}'`);console.log('habits',sql(`select string_agg(name,',') from habits where user_id='${u.id}'`),'metrics',ms);assert.equal(ms,'Body weight kg down 92.5 85');
  // check-in saves on every tap: no Save button
  const saved=()=>p.waitForFunction(()=>window.V&&V.pending===0&&/Saved/.test((document.querySelector('#tstatus')||{}).textContent||''));
@@ -33,21 +33,22 @@ const {chromium}=require('playwright');const {newUser,page,sql}=require('./lib')
  const slow=async r=>{if(r.request().method()!=='GET')await new Promise(f=>setTimeout(f,400));await r.fallback();};await p.route('**/rest/v1/checkins**',slow);
  await p.click('.item:has-text("No alcohol")');await p.click('.item:has-text("2L water")');assert.ok(await p.evaluate(()=>V.pending>0),'second tap landed while saving');
  assert.equal(await p.locator('.today .item[aria-pressed="true"]').count(),3);await saved();await p.unroute('**/rest/v1/checkins**',slow);
- assert.equal(q1('array_length(habit_ids,1)'),'3');assert.equal(xpNow(),65);
+ assert.equal(q1('array_length(habit_ids,1)'),'3');assert.equal(xpNow(),80); // +15 perfect day
+ await p.waitForSelector('.wb:has-text("Perfect day")');assert.equal(JSON.parse(q1('xp_granted::text')).perfect,true);
  // a reload keeps the ticks
- await p.reload();await p.waitForSelector('text=Overall score');
+ await p.reload();await p.waitForSelector('.pcard');
  assert.equal(await p.locator('.today .item[aria-pressed="true"]').count(),3);assert.equal(await p.getAttribute('.item.plan button:has-text("Done")','aria-pressed'),'true');
  assert.match(await p.textContent('.item.plan'),/Run done/);
  // unticking saves too, and never takes XP back
- await p.click('.item:has-text("2L water")');await saved();assert.equal(q1('array_length(habit_ids,1)'),'2');assert.equal(xpNow(),65);
+ await p.click('.item:has-text("2L water")');await saved();assert.equal(q1('array_length(habit_ids,1)'),'2');assert.equal(xpNow(),80);
  assert.equal(q1('status'),'trained');
  await p.click('.m button:has-text("Log")');await p.fill('.logrow input','91.8');await p.click('.logrow button');await p.waitForSelector('text=New best!');
  console.log('xp after pb',sql(`select xp from profiles where user_id='${u.id}'`));await p.click('text=Nice');
  await p.click('text=Plan this week');await p.click('form button:has-text("Save plan")');await p.waitForTimeout(500);
  console.log('plan',sql(`select status||' '||days::text from plans where user_id='${u.id}'`));
  await p.click('header button:has-text("Settings")');await p.waitForSelector('.sheet h2:has-text("Settings")');await p.screenshot({path:__dirname+'/out/settings.png'});
- await p.click('.sheet .chip:has-text("8k steps")');await p.waitForTimeout(500);console.log('habits now',sql(`select count(*) from habits where user_id='${u.id}'`));
+ await p.waitForSelector('.sheet h3:has-text("3 of 3 slots")');await p.waitForSelector('.sheet >> text=All slots full');assert.equal(await p.locator('.sheet .chip:has-text("8k steps")').count(),0);
  await p.click('.sheet .x');
  // grid tick on a past day is disabled (started today); reload shows saved state
- await p.reload();await p.waitForSelector('text=Overall score');console.log('header',(await p.textContent('header')).replace(/\s+/g,' '));
+ await p.reload();await p.waitForSelector('.pcard');console.log('header',(await p.textContent('header')).replace(/\s+/g,' '));
  console.log('errors',p.errors);await b.close()})().catch(e=>{console.error(e);process.exit(1)});
