@@ -222,6 +222,7 @@ function checkChallenge() { // the finish gets its moment once, and is kept for 
   saveChallenge({ days: cs.days, mode: cs.mode, finished, quit: true }).then(() => { winBurst(`${cs.days} days done`, 'Challenge complete. That one is yours for good.'); paint(); }).catch(console.error);
 }
 function challengeBlock() {
+  if (!('challenge' in D.profile)) return ''; // hidden until the v5.6 SQL has added the column
   const cs = challengeState(), fin = ((D.profile.challenge || {}).finished || []).length;
   if (!cs) return `<section class="panel chal"><h3>Challenge${fin ? ` <small>${fin} finished</small>` : ''}</h3>
     <p class="muted">Pick a length. A day counts when you train or rest as planned and tick every habit.</p>

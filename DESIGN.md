@@ -95,6 +95,13 @@ Service worker cache `fq-v5.5.1`. Before this a number you were improving could 
 - Today card: a metric with no target shows **Set a target**; one with a target shows **Change** next to "x to go". Both open that edit with the target field focused.
 - A target must be a number on the better side of the start (below it when lower is better), on add and on edit; otherwise it would never score.
 
+## v5.6 challenge, badges, phone tabs, goal check (20 Dec 2026, owner approved the mockups)
+Service worker cache `fq-v5.6.0`. Mockups: project files `v56-mockups/`.
+- **Phone tabs:** under 820 px wide the page splits into three tabs in a bottom bar: Today (Today, coach note, This week), Progress (player card, challenge, numbers, recap) and History (habit grid). Desktop stays one page.
+- **Challenge:** opt-in, 30, 60 or 75 days, starting today. Steady: a missed day doesn't count. Hard: a missed day sets the count back to 0. A day counts when it's a hit (trained or planned rest) and every habit is ticked; today can only count, never miss, until it's over. Stored in `profiles.challenge` (jsonb: start, days, mode, finished list); the card stays hidden until that column exists (`supabase/v5.6.sql`). Finishing gets a moment and is kept for the badge.
+- **Badges (12), worked out from history:** First check-in, Perfect day, Perfect week, Goal week, Four in a row, Week on fire (7-day streak), Unbreakable (30-day), New best, Ten bests, Level 5, Slot earned, Challenge done. Shown on the player card (latest 6 and a count); tap for the full set with how to earn each. A newly earned badge gets a moment (remembered per device).
+- **Goal check:** after two full weeks under the session goal, This week offers "Aim for N−1" or "Keep N"; Keep hides it for that week.
+
 ## v5.5 game round (20 Dec 2026, owner approved the mockups)
 Service worker cache `fq-v5.5.0`. Mockups: project files `v55-mockups/` (dark) and `v55-mockups/light/` (as shipped).
 - **Layout (owner):** Today (session and habit ticks) is the first block when you land, on phone and desktop; the coach note sits below it.
