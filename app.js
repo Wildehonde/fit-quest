@@ -67,13 +67,16 @@ const V = { month: null, draft: null, logging: null, busy: false, sentTo: null, 
 async function loadAll() {
   const q = t => sb.from(t).select('*').retry(false); // fail fast: the error box offers a retry
   const slow = new Promise((_, no) => setTimeout(() => no(new Error('Took too long to reach the server')), 15000));
-  const [p, h, c, m, e, pl, n] = await Promise.race([slow, Promise.all([
+  const [p, h, c, m, e, pl, n, wo] = await Promise.race([slow, Promise.all([
     q('profiles').maybeSingle(), q('habits').order('sort_order').order('created_at'), q('checkins'), q('metrics').order('created_at'),
     q('metric_entries').order('day').order('created_at'), q('plans').order('created_at', { ascending: false }),
     q('coach_notes').order('day', { ascending: false }).limit(30),
+    q('workouts').order('started_at', { ascending: false }).limit(1000),
   ])]);
   const err = [p, h, c, m, e, pl, n].find(r => r.error);
   if (err) throw err.error;
+  const noTable = wo.error && ['PGRST205', '42P01'].includes(wo.error.code); // set logging stays hidden until the v5.7 SQL has run
+  if (wo.error && !noTable) throw wo.error;
   let profile = p.data;
   if (!profile) { // trigger normally creates it; this covers accounts made before the schema ran
     const r = await sb.from('profiles').insert({ user_id: user.id }).select().single();
@@ -82,8 +85,9 @@ async function loadAll() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the coach writes in the person's own morning
   if (tz && profile.timezone !== tz) { const r = await sb.from('profiles').update({ timezone: tz }).eq('user_id', user.id); if (!r.error) profile.timezone = tz; }
   V.loadedAt = Date.now();
-  D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data };
+  D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data, workouts: noTable ? null : wo.data };
   V.draft = null;
+  if (D.workouts) loadWork();
 }
 
 /* ---------- derived data ---------- */
@@ -700,7 +704,7 @@ window.setTheme = t => { localStorage.setItem('fq-theme', t); document.documentE
 
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
-window.closeModal = () => { V.editMetric = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party'); V.dayOpen = null; };
+window.closeModal = () => { V.editMetric = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party', 'wks', 'wsum'); V.dayOpen = null; };
 function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst" aria-hidden="true">🏆</div><h2 class="cel">${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); $('#modal').classList.add('party'); }
 // A short full-screen moment that clears itself. Taps pass through it, so quick ticking is never blocked. Screen readers get it as a status message.
 function winBurst(title, sub, cls = '') {
@@ -756,17 +760,19 @@ function todayBlock() {
   const t = draft(), acc = plannedOn(today()), sug = acc ? null : suggestedOn(today()), planned = acc || sug, saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
   const pl = planned && planned !== 'Rest' ? planned : null, sess = t.session || pl, done = t.status === 'trained', rest = t.status === 'rest';
   const title = rest ? 'Rest day' : done ? `${sess || 'Training'} done` : sess || (planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?');
-  const sub = t.status ? 'Counts toward your week' : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
+  const sub = t.status ? (done && workoutSummary(today())) || 'Counts toward your week' : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
   const hs = activeHabits(), on = id => t.habits.has(id);
   const xpToday = (g.checkin ? XP.checkin : 0) + (g.session ? XP.session : 0) + (g.habits || []).length * XP.habit;
   const status = V.pending ? '<span class="spin" aria-hidden="true"></span><span>Saving…</span>' : g.checkin ? `<span class="ok" aria-hidden="true">✓</span><span>Saved${xpToday ? ` · <b>+${xpToday} XP</b> today` : ''}</span>` : '<span>Tap what you did today. It saves as you go.</span>';
   return `<section class="panel today"><h3>Today <small>${niceDate(today())}</small></h3>
-    <div class="item plan"><div class="ic">${rest ? '☾' : SESSION_ICON[sess] || '💪'}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
-      <div class="acts"><button type="button" class="pill" data-k="swap" onclick="swapSession()">Swap</button><button type="button" class="pill ${rest ? 'on' : ''}" data-k="rest" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button type="button" class="pill do ${done ? 'on' : ''}" data-k="done" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}><span class="tick ${done ? 'on' : ''}" aria-hidden="true">✓</span>Done</button></div></div>
+    <div class="item plan${rest ? ' resting' : ''}"><div class="mark" aria-hidden="true">${rest ? '☾' : sess === 'Gym' || !sess ? WK_ICON.bell : SESSION_ICON[sess]}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
+      ${workoutButton(sess, planned)}
+      <div class="acts"><button type="button" class="pill" data-k="swap" onclick="swapSession()">Swap</button><button type="button" class="pill ${rest ? 'on' : ''}" data-k="rest" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button type="button" class="pill do ${done ? 'on' : ''}" data-k="done" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}>${done ? '✓ Done' : 'Mark done'}</button></div></div>
+    <div class="hbox">
     ${hs.map(h => `<button type="button" class="item" data-k="h:${h.id}" onclick="toggleHabit('${h.id}')" aria-pressed="${on(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${on(h.id) ? 'on' : ''}" aria-hidden="true">✓</span></button>`).join('')}
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
     ${hs.length ? slotLine() : ''}
-    <p class="tstatus${g.checkin && !V.pending ? ' done' : ''}" id="tstatus" role="status">${status}</p></section>`;
+    <p class="tstatus${g.checkin && !V.pending ? ' done' : ''}" id="tstatus" role="status">${status}</p></div></section>`;
 }
 function slotLine() {
   const si = slotInfo();
@@ -1040,6 +1046,7 @@ function render() {
   const app = $('#app');
   if (!user) { app.innerHTML = signInPage(); return; }
   if (!D) { app.innerHTML = LOADING; return; }
+  if (W && W.open && canLogSets()) { app.innerHTML = workoutPage(); return afterWorkoutPaint(); }
   const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null;
   app.innerHTML = needsSetup() ? setupPage() : mainPage();
   scrollTo(0, y);
@@ -1074,7 +1081,7 @@ async function refresh(quiet) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !D) return;
   if (V.draft && V.draft.day !== today()) { V.draft = null; render(); }
-  if (Date.now() - (V.loadedAt || 0) > 5 * 60e3 && !V.pending && !V.busy && !V.logging && $('#modal').hidden) refresh(true);
+  if (Date.now() - (V.loadedAt || 0) > 5 * 60e3 && !V.pending && !V.busy && !V.logging && !(W && W.open) && $('#modal').hidden) refresh(true);
 });
 if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');
 boot();

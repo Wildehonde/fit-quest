@@ -1,6 +1,6 @@
 /* Fit Quest service worker: precache the app shell, serve cache-first, bust by bumping VERSION. */
-const VERSION = 'fq-v5.6.0';
-const ASSETS = ['./', 'index.html', 'styles.css', 'fonts.css', 'app.js', 'import-v4.js', 'vendor/supabase.js', 'manifest.webmanifest',
+const VERSION = 'fq-v5.7.0';
+const ASSETS = ['./', 'index.html', 'styles.css', 'fonts.css', 'app.js', 'workout.js', 'import-v4.js', 'vendor/supabase.js', 'manifest.webmanifest',
   'fonts/BarlowCondensed-800.woff2', 'fonts/BarlowCondensed-900.woff2', 'fonts/Inter-var.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 self.addEventListener('install', e => {
