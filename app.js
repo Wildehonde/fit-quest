@@ -67,16 +67,17 @@ const V = { month: null, draft: null, logging: null, busy: false, sentTo: null, 
 async function loadAll() {
   const q = t => sb.from(t).select('*').retry(false); // fail fast: the error box offers a retry
   const slow = new Promise((_, no) => setTimeout(() => no(new Error('Took too long to reach the server')), 15000));
-  const [p, h, c, m, e, pl, n, wo] = await Promise.race([slow, Promise.all([
+  const [p, h, c, m, e, pl, n, wo, ro] = await Promise.race([slow, Promise.all([
     q('profiles').maybeSingle(), q('habits').order('sort_order').order('created_at'), q('checkins'), q('metrics').order('created_at'),
     q('metric_entries').order('day').order('created_at'), q('plans').order('created_at', { ascending: false }),
     q('coach_notes').order('day', { ascending: false }).limit(30),
     q('workouts').order('started_at', { ascending: false }).limit(1000),
+    q('routines').order('sort_order').order('created_at'),
   ])]);
   const err = [p, h, c, m, e, pl, n].find(r => r.error);
   if (err) throw err.error;
-  const noTable = wo.error && ['PGRST205', '42P01'].includes(wo.error.code); // set logging stays hidden until the v5.7 SQL has run
-  if (wo.error && !noTable) throw wo.error;
+  const noTable = r => !!r.error && ['PGRST205', '42P01'].includes(r.error.code); // set logging stays hidden until the v5.7 SQL has run
+  for (const r of [wo, ro]) if (r.error && !noTable(r)) throw r.error;
   let profile = p.data;
   if (!profile) { // trigger normally creates it; this covers accounts made before the schema ran
     const r = await sb.from('profiles').insert({ user_id: user.id }).select().single();
@@ -85,7 +86,7 @@ async function loadAll() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the coach writes in the person's own morning
   if (tz && profile.timezone !== tz) { const r = await sb.from('profiles').update({ timezone: tz }).eq('user_id', user.id); if (!r.error) profile.timezone = tz; }
   V.loadedAt = Date.now();
-  D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data, workouts: noTable ? null : wo.data };
+  D = { profile, habits: h.data, checkins: Object.fromEntries(c.data.map(r => [r.day, r])), metrics: m.data, entries: e.data, plans: pl.data, notes: n.data, workouts: noTable(wo) ? null : wo.data, routines: noTable(ro) ? null : ro.data };
   V.draft = null;
   if (D.workouts) loadWork();
 }
@@ -640,9 +641,11 @@ window.settings = () => {
     <div class="panel"><h3>What you're improving</h3>${ms.map(m => V.editMetric === m.id ? `<form class="medit" id="medit-${m.id}" onsubmit="saveMetricEdit(event,'${m.id}')">${metricFields(m)}<p class="muted">Leave Target empty to have none. Your logged numbers stay as they are.</p><div class="row"><button class="sm">Save</button><button type="button" class="ghost sm" onclick="editMetric(null)">Cancel</button></div></form>`
       : `<div class="srow"><span>${esc(m.name)} <small class="muted">start ${fmtVal(m, m.baseline)}${m.target != null ? ' · target ' + fmtVal(m, m.target) : ' · no target'}</small></span><span class="sact2"><button type="button" class="link" onclick="editMetric('${m.id}')">Edit</button><button type="button" class="link" onclick="dropMetric('${m.id}')">Stop tracking</button></span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}
       <form onsubmit="addMetric(event)">${metricFields()}<button class="wide ghost">Add</button></form><p class="muted">Times: type them like 27:45, with unit "time".</p></div>
+    ${canRoutines() ? '<div class="panel"><h3>Routines</h3><p class="muted">Saved workouts you start with one tap.</p><button type="button" class="wide ghost" onclick="closeModal();rt.open(rtList().length?\'list\':\'split\')">Open routines</button></div>' : ''}
     <div class="panel"><h3>Bring over old data</h3><p class="muted">Copy your check-ins, habits, metrics and XP from the old version of Fit Quest.</p>
       ${v4Box()}</div>
-    <p class="muted">Signed in as ${esc(user.email)}. <button type="button" class="link" onclick="signOut()">Sign out</button></p>`);
+    <p class="muted">Signed in as ${esc(user.email)}. <button type="button" class="link" onclick="signOut()">Sign out</button></p>
+    <p class="muted small">Exercise data by <a href="https://movekit.com" target="_blank" rel="noopener">MoveKit</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, adapted.</p>`);
 };
 
 /* ---------- morning reminder: web push from the coach, tapping it opens Today ---------- */
@@ -704,7 +707,7 @@ window.setTheme = t => { localStorage.setItem('fq-theme', t); document.documentE
 
 /* ---------- modal + celebrate ---------- */
 function openModal(html) { const m = $('#modal'); m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button type="button" class="x" onclick="closeModal()" aria-label="Close">✕</button>${html}</div>`; m.hidden = false; m.firstChild.focus(); m.onclick = e => { if (e.target === m) closeModal(); }; }
-window.closeModal = () => { V.editMetric = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party', 'wks', 'wsum'); V.dayOpen = null; };
+window.closeModal = () => { V.editMetric = null; $('#modal').hidden = true; $('#modal').innerHTML = ''; $('#modal').classList.remove('party', 'wks', 'wsum', 'wpick'); V.dayOpen = null; };
 function celebrate(title, sub) { openModal(`<div class="center celebrate"><div class="burst" aria-hidden="true">🏆</div><h2 class="cel">${title}</h2><p>${sub}</p><button type="button" class="wide" onclick="closeModal()">Nice</button></div>`); $('#modal').classList.add('party'); }
 // A short full-screen moment that clears itself. Taps pass through it, so quick ticking is never blocked. Screen readers get it as a status message.
 function winBurst(title, sub, cls = '') {
@@ -759,15 +762,17 @@ function suggestedOn(day) { const ws = weekStart(day), p = !planFor(ws) && planF
 function todayBlock() {
   const t = draft(), acc = plannedOn(today()), sug = acc ? null : suggestedOn(today()), planned = acc || sug, saved = D.checkins[today()], g = (saved && saved.xp_granted) || {};
   const pl = planned && planned !== 'Rest' ? planned : null, sess = t.session || pl, done = t.status === 'trained', rest = t.status === 'rest';
-  const title = rest ? 'Rest day' : done ? `${sess || 'Training'} done` : sess || (planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?');
-  const sub = t.status ? (done && workoutSummary(today())) || 'Counts toward your week' : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
+  const rout = routineOnCard(sess, planned);
+  const title = rout ? done ? `${rout.name} done` : rout.name : rest ? 'Rest day' : done ? `${sess || 'Training'} done` : sess || (planned === 'Rest' ? (sug ? 'Rest day' : 'Planned rest day') : 'Train today?');
+  const sub = t.status ? (done && workoutSummary(today())) || 'Counts toward your week' : rout ? `${W ? 'In progress' : 'Next up'} · ${rtSub(rout)}` : t.session && t.session !== pl ? 'Swapped · tap Done when trained' : `${acc ? 'Planned' : sug ? 'Coach suggests' : 'No plan yet'} · aim for ${weeklyGoal()} a week`;
   const hs = activeHabits(), on = id => t.habits.has(id);
   const xpToday = (g.checkin ? XP.checkin : 0) + (g.session ? XP.session : 0) + (g.habits || []).length * XP.habit;
   const status = V.pending ? '<span class="spin" aria-hidden="true"></span><span>Saving…</span>' : g.checkin ? `<span class="ok" aria-hidden="true">✓</span><span>Saved${xpToday ? ` · <b>+${xpToday} XP</b> today` : ''}</span>` : '<span>Tap what you did today. It saves as you go.</span>';
   return `<section class="panel today"><h3>Today <small>${niceDate(today())}</small></h3>
-    <div class="item plan${rest ? ' resting' : ''}"><div class="mark" aria-hidden="true">${rest ? '☾' : sess === 'Gym' || !sess ? WK_ICON.bell : SESSION_ICON[sess]}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
+    <div class="item plan${rest ? ' resting' : ''}${rout ? ` rt ${rtColour(rout)}` : ''}"><div class="mark" aria-hidden="true">${rest ? '☾' : rout ? rtArt(rout) : sess === 'Gym' || !sess ? WK_ICON.bell : SESSION_ICON[sess]}</div><div class="t"><b>${esc(title)}</b><small>${sub}</small></div>
       ${workoutButton(sess, planned)}
       <div class="acts"><button type="button" class="pill" data-k="swap" onclick="swapSession()">Swap</button><button type="button" class="pill ${rest ? 'on' : ''}" data-k="rest" onclick="setStatus('rest')" aria-pressed="${rest}"${done ? ' disabled' : ''}>Rest day</button><button type="button" class="pill do ${done ? 'on' : ''}" data-k="done" onclick="setStatus('trained')" aria-pressed="${done}"${rest ? ' disabled' : ''}>${done ? '✓ Done' : 'Mark done'}</button></div></div>
+    ${routineTiles(sess, planned)}
     <div class="hbox">
     ${hs.map(h => `<button type="button" class="item" data-k="h:${h.id}" onclick="toggleHabit('${h.id}')" aria-pressed="${on(h.id)}"><div class="ic">${esc(h.icon)}</div><div class="t">${esc(h.name)}</div><span class="tick ${on(h.id) ? 'on' : ''}" aria-hidden="true">✓</span></button>`).join('')}
     ${hs.length ? '' : `<div class="empty"><p><b>Add a daily habit</b>Tap one to start ticking it off here. <button type="button" class="link" onclick="openSettingsAt('habit')">Write your own</button></p><div class="chips">${HABIT_IDEAS.slice(0, 4).map(([n, i]) => `<button type="button" class="chip" onclick="quickHabit('${n}','${i}')">+ ${i} ${n}</button>`).join('')}</div></div>`}
@@ -1047,6 +1052,7 @@ function render() {
   if (!user) { app.innerHTML = signInPage(); return; }
   if (!D) { app.innerHTML = LOADING; return; }
   if (W && W.open && canLogSets()) { app.innerHTML = workoutPage(); return afterWorkoutPaint(); }
+  if (V.rt && canRoutines()) { const y = scrollY; app.innerHTML = routinesPage(); scrollTo(0, y); return wkBar(); }
   const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null;
   app.innerHTML = needsSetup() ? setupPage() : mainPage();
   scrollTo(0, y);
@@ -1081,7 +1087,7 @@ async function refresh(quiet) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !D) return;
   if (V.draft && V.draft.day !== today()) { V.draft = null; render(); }
-  if (Date.now() - (V.loadedAt || 0) > 5 * 60e3 && !V.pending && !V.busy && !V.logging && !(W && W.open) && $('#modal').hidden) refresh(true);
+  if (Date.now() - (V.loadedAt || 0) > 5 * 60e3 && !V.pending && !V.busy && !V.logging && !(W && W.open) && !V.rt && $('#modal').hidden) refresh(true);
 });
 if ('serviceWorker' in navigator && !location.search.includes('nosw')) navigator.serviceWorker.register('sw.js');
 boot();

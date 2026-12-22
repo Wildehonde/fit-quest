@@ -95,6 +95,17 @@ Service worker cache `fq-v5.5.1`. Before this a number you were improving could 
 - Today card: a metric with no target shows **Set a target**; one with a target shows **Change** next to "x to go". Both open that edit with the target field focused.
 - A target must be a number on the better side of the start (below it when lower is better), on add and on edit; otherwise it would never score.
 
+## v5.8 routines and the exercise picker (22 Dec 2026, owner approved the mockup)
+Service worker cache `fq-v5.8.0`. Code in `routines.js`; mockups in project files `routines-mockups/`. Table `routines` came with the v5.7 SQL, so there is no new database step.
+- **Today:** on a gym day (or a day with no plan) the session card becomes the routine done longest ago ("Next up"), in its colour, with one tap to start. The others are tiles below. With no routines yet, one row offers to set up Push, Pull and Legs. Settings also opens routines on any day.
+- **Look:** one of four colours, each with its own artwork, so routines read apart at a glance.
+- **Set up:** Pick your split (Push, Pull, Legs, Full body) adds routines with exercises filled in, or build your own. Editor: name, colour, sets, reps and kg, order, add, remove. Delete archives the routine, so past workouts keep their link.
+- **Starting numbers:** the routine decides the exercises and how many sets. Reps and kg come from the last time you did that exercise in any workout; the routine's own numbers are only for the first time.
+- **After a workout:** without a routine, the summary offers "Save as a routine". If you changed the exercises of a routine, it offers to use them from now on. Both are off until ticked.
+- **What it trains:** a simple front and back figure, our own drawing, lights up the main muscles of the routine's exercises.
+- **Picker:** search by name or common nickname ("rdl"), filter by muscle and equipment, tap to add several. Order: ones you've used, then common ones, then the rest. If nothing matches you can add your own. If the list can't load, the common ones still work. Held exercises (planks, hangs) count seconds.
+- **Exercise data:** `exercises.json`, 667 exercises built by `tools/build-exercises.js` from MoveKit's open data (CC BY 4.0), with the credit in the picker and in Settings. Cardio and stretches are left out because they aren't logged as sets. **MoveKit's videos and pictures are watermarked and licensed for evaluation only, so they must not be used in the app.**
+
 ## v5.7 workouts, set by set (21 Dec 2026, owner approved the mockup)
 Service worker cache `fq-v5.7.0`. Code in `workout.js`; mockups in project files `workout-mockups/v2/`.
 - **Session card:** Today's session is one bold orange card (blue on a rest day) with the habits grouped in one card below. A Gym session, or a day with no plan, gets **Start workout**. Mark done still works on its own, so logging sets is always optional.
