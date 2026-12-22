@@ -9,13 +9,13 @@ const at=t=>new Date(`2026-12-15T${t}:00+02:00`);
 
  // 1. someone's first workout
  const n=S.empty();let p=await go(n);await p.click('text=Start workout');await p.waitForSelector('.ex.none');await shot(p,'w-first');
- await p.click('.ex.none .did');await p.click('.chip:has-text("Squat")');assert.match(await p.textContent('.exh'),/Squat.*Set 1 of 3.*first time/s);
- await p.click('.wk .add:has-text("Add exercise")');await p.fill('.sheet input[name=name]','Dips <b>x');await p.check('.sheet input[name=body]');await p.click('.sheet .did');assert.match(await p.textContent('.li'),/Dips <b>x/);
+ await p.click('.ex.none .did');await p.click('.px:has(b:text-is("Squat"))');await p.click('.pdone .fin');assert.match(await p.textContent('.exh'),/Squat.*Set 1 of 3.*first time/s);
+ await p.click('.wk .add:has-text("Add exercise")');await p.fill('#pq','Dips <b>x');await p.click('.own button:has-text("Body weight")');await p.click('.pdone .fin');assert.match(await p.textContent('.li'),/Dips <b>x/);
  await p.click('.now .did');await p.clock.setFixedTime(at('07:50'));await p.click('.now .did');
  assert.equal(await p.locator('.pr').count(),0,'no best on a first time');await p.click('.ab .f'); // finish with 2 of 3 ticked
  assert.match(await p.textContent('.exh'),/Dips/);assert.equal(await p.locator('.fld').count(),1,'body weight has reps only');
  await p.click('.fin');assert.match(await p.textContent('.tri'),/2sets.*20minutes.*\+50XP/s);await p.click('#wksave');await p.waitForSelector('section.today');
- let w=row(n);assert.equal(w.length,1);assert.deepEqual(w[0].exercises,[{name:'Squat',next:null,sets:[[8,40],[8,40]],step:2.5},{name:'Dips <b>x',next:null,sets:[],step:0}]);
+ let w=row(n);assert.equal(w.length,1);assert.deepEqual(w[0].exercises,[{m:['Quads'],name:'Squat',next:null,sets:[[8,40],[8,40]],step:2.5},{name:'Dips <b>x',next:null,sets:[],step:0}]);
  assert.equal(sql(`select status||session_type from checkins where user_id='${n.id}' and day='${S.TODAY}'`),'trainedGym');assert.equal(xp(n),50);
  assert.match(await p.textContent('.item.plan'),/Gym done.*2 sets in 20 minutes/s);assert.equal(await p.locator('.start').count(),0);assert.equal(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('fq-workout')).length),0);
  const errs=[...p.errors];

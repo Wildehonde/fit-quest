@@ -17,5 +17,6 @@ from the PostgREST GitHub releases), Node with Playwright.
     node tests/e2e-past-day.js          # fix a past day, unlogged numbers score 0, reminder prompt
     node tests/e2e-city.js              # floors, lit windows, past days, finished building, long history
     node tests/e2e-workout.js           # log a workout set by set, resume, failed save, new best
+    node tests/e2e-routines.js          # routines and the exercise picker
     tests/push-test.sh                  # coach note sent as web push (needs http_ece in /tmp/gtools)
     tests/coach-test.sh                 # the coach connector, run in Deno (npx deno)
