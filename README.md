@@ -24,3 +24,7 @@ Open http://localhost:8787 and sign in with an email link. Add `http://localhost
 
 ## Privacy
 Usage analytics are off unless you opt in, and never include your name, weight, photos or anything you type.
+
+## Credits
+
+Exercise data by [MoveKit](https://movekit.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted (see `tools/build-exercises.js`).
