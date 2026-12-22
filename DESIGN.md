@@ -2,6 +2,20 @@
 
 Fit Quest is a gamified tracker for general fitness and habits. The core problem it solves for is retention past week one. This file records every product and design decision; update it with each change.
 
+## v5.9: your city (22 Dec 2026)
+
+The feeling to give: something powerful is stacking up, week after week, and you can see it. Seven ideas were mocked up (tower, mountain, wall, city, barbell, rings, climb); the owner picked the city.
+
+- **A day you log is a floor** (trained, rest, or any habit ticked). Training days are 1.5 times as tall. A daily floor, rather than a weekly one, means today's check-in changes the picture straight away.
+- **Habits light the windows** of that day's floor, in proportion to how many were ticked.
+- **A new best** (a tracked number, or an exercise total in a logged workout) puts a gold line on that floor.
+- **Four Mon-Sun weeks make a building**, counted from the first week. The one in progress has a crane. A finished one gets a roof and a short full-screen moment, once. Four weeks with nothing logged become a small park, never a gap or a ruin.
+- **Nothing comes down.** Missed days add nothing and take nothing away. The only way to lose a floor is to clear that day's log yourself.
+- The headline is floors, because everyone has them. Kilos lifted and a landmark comparison show once sets are logged.
+- **Place:** directly under the Today block on phone, top of the right column on desktop, so ticking a habit and seeing its window light happen on one screen. Tapping a building shows its dates, floors, training days, habits, kilos and bests.
+- About 14 buildings fit on a phone; a longer history scrolls sideways and opens at today. Sunset in the light theme, night in the dark one.
+- Worked out from saved data in `city.js`; no new tables. The finished-building moment is remembered per device (`fq-city:` in localStorage).
+
 ## v5 plan (agreed 11 Dec 2026)
 
 v4 still waits for the user to open it and type numbers in. v5 reaches out every morning with one specific thing to do today and makes the check-in a few taps. Audience order: Matt first, then friends, then a public launch, with no deadline on the later stages. No native app for now; app stores only if it proves out.

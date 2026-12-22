@@ -325,6 +325,7 @@ async function saveCheckin(day, patch) {
   const row = { user_id: user.id, day, status: prev.status, session_type: prev.session_type, habit_ids: prev.habit_ids, xp_granted: prev.xp_granted, ...patch, updated_at: new Date().toISOString() };
   const r = await sb.from('checkins').upsert(row).select().single();
   if (r.error) throw r.error;
+  if (!cityFloorOn(day)) { D.checkins[day] = r.data; if (cityFloorOn(day)) cityLand(day); }
   D.checkins[day] = r.data;
   return r.data;
 }
@@ -412,7 +413,7 @@ async function writeToday(k) {
   else if (g.checkin && !was.checkin) toast(t.status === 'rest' ? 'Rest day recorded' : 'Checked in for today', xp);
   else if (xp) xpFloat(k, xp);
   checkTier(); // after the perfect-day moment, so a tier-up shows next
-  checkChallenge(); checkBadges();
+  checkChallenge(); checkBadges(); checkCity();
 }
 window.setStatus = s => { const t = draft(), was = t.status; t.status = was === s ? null : s; saveSoon(s === 'trained' ? 'done' : 'rest', () => { if (t.status !== was) t.status = was; }); };
 window.toggleHabit = id => { const t = draft(), on = !t.habits.has(id); on ? t.habits.add(id) : t.habits.delete(id); saveSoon('h:' + id, () => { if (t.habits.has(id) === on) on ? t.habits.delete(id) : t.habits.add(id); }); };
@@ -940,9 +941,9 @@ function habitGrid() {
 }
 const PHONE = 820, TABS = [['today', '✓', 'Today'], ['progress', '★', 'Progress'], ['history', '▦', 'History']];
 function mainPage() {
-  if (innerWidth >= PHONE) return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
+  if (innerWidth >= PHONE) return `${header()}<main class="grid"><section>${todayBlock()}${coachNote()}${weekBlock()}</section><section>${cityBlock()}${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}</section></main><main class="full">${habitGrid()}</main>`;
   const tab = V.tab || 'today'; // phone: three tabs, so the 10-second check-in is all of the first screen
-  const body = tab === 'progress' ? `${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}` : tab === 'history' ? habitGrid() : `${todayBlock()}${coachNote()}${weekBlock()}`;
+  const body = tab === 'progress' ? `${scoreBlock()}${challengeBlock()}${metricsBlock()}${recapBlock()}` : tab === 'history' ? habitGrid() : `${todayBlock()}${cityBlock()}${coachNote()}${weekBlock()}`;
   return `${header()}<main class="tabbed">${body}</main><nav class="tabs" aria-label="Sections">${TABS.map(([k, ic, l]) => `<button type="button" class="${k === tab ? 'on' : ''}" aria-current="${k === tab ? 'page' : 'false'}" onclick="setTab('${k}')"><span aria-hidden="true">${ic}</span>${l}</button>`).join('')}</nav>`;
 }
 window.setTab = t => { V.tab = t; render(); scrollTo(0, 0); };
@@ -1047,11 +1048,12 @@ function render() {
   if (!user) { app.innerHTML = signInPage(); return; }
   if (!D) { app.innerHTML = LOADING; return; }
   if (W && W.open && canLogSets()) { app.innerHTML = workoutPage(); return afterWorkoutPaint(); }
-  const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null;
+  const y = scrollY, old = $('.hscroll'), sx = old ? old.scrollLeft : null, oc = $('.cityscroll'), cx = oc ? oc.scrollLeft : null;
   app.innerHTML = needsSetup() ? setupPage() : mainPage();
   scrollTo(0, y);
   const s = $('.hscroll'), td = s && s.querySelector('th.is-today');
   if (s) s.scrollLeft = sx != null ? sx : td ? Math.max(0, td.offsetLeft - s.clientWidth / 2) : 0;
+  if (cx != null && $('.cityscroll')) $('.cityscroll').scrollLeft = cx; else cityToNow();
 }
 window.render = render; window.run = run; window.insertHabit = insertHabit; window.V = V;
 
@@ -1075,7 +1077,7 @@ async function refresh(quiet) {
     $('#app').innerHTML = `<div class="auth panel err" role="alert"><div class="brand">FIT<span>QUEST</span></div><div class="eic" aria-hidden="true">📡</div><h2>Couldn't load your data</h2><p class="muted">${navigator.onLine === false ? 'You look to be offline.' : 'We couldn\'t reach the server.'} Check your connection and try again. Nothing you saved is lost.</p><button type="button" class="wide" onclick="retryLoad()">Try again</button>${detail ? `<p class="small muted">Still stuck? Send us this: <code>${esc(detail)}</code></p>` : ''}<button type="button" class="link" onclick="signOut()">Sign out</button></div>`;
     return;
   }
-  render(); checkPush(); checkBadges(); checkChallenge(); try { const s = scores(); if (s.overall != null) localStorage.setItem('fq-tier:' + user.id, tierOf(Math.round(s.overall))[1]); } catch (_) { /* rating not ready */ }
+  render(); checkPush(); checkBadges(); checkCity(); checkChallenge(); try { const s = scores(); if (s.overall != null) localStorage.setItem('fq-tier:' + user.id, tierOf(Math.round(s.overall))[1]); } catch (_) { /* rating not ready */ }
 }
 // Coming back to an app left open (a phone keeps it for days): reload so a new day and the new coach note show.
 document.addEventListener('visibilitychange', () => {

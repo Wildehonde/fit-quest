@@ -326,3 +326,17 @@ input.code{font:800 28px var(--cond);letter-spacing:.3em;text-align:center}
 @media (max-width:374px){.wk .clock{font-size:70px}.wk .fld input{font-size:44px}.wk .fld input.md{font-size:36px}.wk .fld input.lg{font-size:28px}.wk .ab button{padding:0 8px}.wk .ab .f{padding:0 14px}}
 @media (prefers-reduced-motion:reduce){.fx,.pr::after{display:none}}
 @media (min-width:820px){#app:has(.wk){overflow-x:clip}.wk{background:none}.wk::before{left:50%;right:auto;width:100vw;transform:translateX(-50%)}}
+/* v5.9 your city: sunset in the light theme, night in the dark one */
+:root{--sky1:#10142a;--sky2:#3a2140;--far:#232745;--sun1:#f4ecd2;--sun2:#c9bfa6;--road:#4a3550;--lit:#ffdc85;--crane:#c9cfdf}
+[data-theme=light]{--sky1:#fff4ea;--sky2:#ffb88a;--far:#f7ad83;--sun1:#fff3c9;--sun2:#ff9d5c;--road:#5a1a22;--lit:#ffe39a;--crane:#14161d}
+.citycard{padding:0;overflow:hidden}.cityhd{padding:18px 18px 12px}.cityhd p{margin:0}.cityhd h3{margin-bottom:8px}
+.citynum{font:800 24px/1 var(--cond)}.citynum b{font:900 52px/.9 var(--cond);margin-right:4px}.cityhd .citykg{margin:6px 0 2px;font-size:15px}
+.cityscroll{overflow-x:auto;overflow-y:hidden;outline:0}.city{display:block;min-width:100%;height:auto}
+.city .k1{stop-color:var(--sky1)}.city .k2{stop-color:var(--sky2)}.city .u1{stop-color:var(--sun1)}.city .u2{stop-color:var(--sun2)}
+.city .far{fill:var(--far)}.city .road{fill:var(--road)}.city .lit{fill:var(--lit)}.city .off{fill:#1c0710;opacity:.34}.city .lit,.city .off{transition:fill .5s,opacity .5s}
+.city .gold{fill:#ffc22e}.city .crane{fill:none;stroke:var(--crane)}.city .park path{stroke:#6b4a38;stroke-width:2}.city .park circle{fill:#3f9a62}
+.city text{font:600 12px Inter,sans-serif;fill:var(--text);text-anchor:middle}
+.city .hit{fill:transparent}.city .bld{cursor:pointer;outline:0}.city .bld:focus-visible .hit{stroke:var(--text);stroke-width:2}
+.city .land{animation:land .7s cubic-bezier(.5,0,.8,.6) both}@keyframes land{0%{transform:translateY(-200px)}65%{transform:none;animation-timing-function:ease-out}80%{transform:translateY(-6px)}}
+.cityhd .muted{margin-top:6px}.bstats{grid-template-columns:1fr 1fr!important}
+.citycard .how{margin:0;padding:12px 18px 14px}.bstats{margin:14px 0}
