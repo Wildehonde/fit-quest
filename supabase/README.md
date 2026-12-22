@@ -16,7 +16,7 @@ device and the Claude coach can read it. Free tier is enough.
    in this repo; only the coach connector uses it, stored as a secret.
 
 Tables: `profiles`, `habits`, `checkins`, `metrics`, `metric_entries`,
-`plans`, `coach_notes`. Every row belongs to one user, and a signed-in person
+`plans`, `coach_notes`, `push_subscriptions`, `workouts`, `routines`. Every row belongs to one user, and a signed-in person
 can only read and write their own. People can read coach notes but only the
 coach connector writes them.
 
@@ -33,3 +33,7 @@ keeps it awake.
    `app.js`) and `VAPID_PRIVATE_KEY` (kept outside the repo). Then redeploy
    `fitquest-coach` with the new `functions/fitquest-coach/index.ts`.
 4. Check it: `select * from fitquest_retention();` in the SQL Editor.
+
+## v5.7 update (workouts, set by set)
+
+**SQL Editor:** paste `v5.7.sql` and run it (safe to run twice). A project that is also missing the v5.4 or v5.6 updates can run `catch-up.sql` instead, which holds all three. Until then the app works as before and hides Start workout.

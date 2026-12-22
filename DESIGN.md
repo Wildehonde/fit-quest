@@ -95,6 +95,17 @@ Service worker cache `fq-v5.5.1`. Before this a number you were improving could 
 - Today card: a metric with no target shows **Set a target**; one with a target shows **Change** next to "x to go". Both open that edit with the target field focused.
 - A target must be a number on the better side of the start (below it when lower is better), on add and on edit; otherwise it would never score.
 
+## v5.7 workouts, set by set (21 Dec 2026, owner approved the mockup)
+Service worker cache `fq-v5.7.0`. Code in `workout.js`; mockups in project files `workout-mockups/v2/`.
+- **Session card:** Today's session is one bold orange card (blue on a rest day) with the habits grouped in one card below. A Gym session, or a day with no plan, gets **Start workout**. Mark done still works on its own, so logging sets is always optional.
+- **Workout screen:** big timer and a ring for sets done; both shrink into a slim bar on scroll. The current exercise's header ("Set 3 of 5 · last 5×12 · 20 kg" and a bar per set) stays pinned. The current set is large, with + and − and one Set done button; the other sets are quiet rows you can still edit or tick. A changed number carries to later sets that had the old one.
+- **Starting list:** the exercises from the last workout, filled in with what was lifted last time. Skipped exercises stay on the list; ✕ removes one. Add exercise offers ones used before, then common ones, or your own (kg, or body weight and reps only).
+- **New best:** the exercise's total (reps × kg, or reps for body weight) beats every earlier workout. Gold card, badge and confetti, no XP. The first time you do an exercise there is nothing to beat, so no badge.
+- **Next time:** if every set matched or beat last time's, suggest one small step up in kg (one more rep for body weight); otherwise stay. The suggestion shows as a tap ("Try 22.5 kg") on the first set next time; it is never filled in by itself.
+- **Finish:** a summary led by total kg lifted, then Save. Saving ticks the day's Gym session with the usual XP. A workout left open past midnight saves to the day it started, with no XP.
+- **Never lose a set:** the workout in progress is kept on the device after every tap and reopens where it was. If saving fails it stays put and can be retried without being saved twice. After 30 minutes without a tick, the end time is the last tick.
+- **Data:** table `workouts`, one row per finished workout, exercises as jsonb. Start workout stays hidden until the table exists (`supabase/v5.7.sql`). The same file adds `routines`, not used yet, for saved routines next.
+
 ## v5.6 challenge, badges, phone tabs, goal check (20 Dec 2026, owner approved the mockups)
 Service worker cache `fq-v5.6.0`. Mockups: project files `v56-mockups/`.
 - **Phone tabs:** under 820 px wide the page splits into three tabs in a bottom bar: Today (Today, coach note, This week), Progress (player card, challenge, numbers, recap) and History (habit grid). Desktop stays one page.
